@@ -1,6 +1,7 @@
 const express = require('express');
 require('dotenv').config();
 const { GoogleGenAI } = require('@google/genai');
+const rateLimit = require('express-rate-limit');
 
 const app = express();
 const PORT = 3000;
@@ -44,7 +45,13 @@ app.get('/api/champions', async (req, res) => {
   res.json({ version: DDRAGON_VERSION, champions: list });
 });
 
-app.post('/api/matchup', async (req, res) => {
+const matchupLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 1 hour
+  max: 100, // 100 requests per IP per hour
+  message: { error: 'Too many requests. Please try again later.' },
+});
+
+app.post('/api/matchup', matchupLimiter, async (req, res) => {
   const { champions } = req.body;
 
   if (!champions || !Array.isArray(champions) || champions.length < 2) {
