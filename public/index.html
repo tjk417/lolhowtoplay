@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Matchup Lookup</title>
+<style>
+  :root {
+    --bg: #121212;
+    --panel: #1c1c1c;
+    --border: #2e2e2e;
+    --text: #e6e6e6;
+    --muted: #9a9a9a;
+    --accent: #4a7dff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, Segoe UI, Roboto, sans-serif;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 32px 16px;
+  }
+  h1 { font-size: 20px; font-weight: 600; margin-bottom: 24px; }
+
+  .positions {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+  }
+  .positions button {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 8px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .positions button.active {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+
+  .matchup-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .side {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .vs { color: var(--muted); font-size: 13px; padding: 0 4px; }
+
+  .champ-input-wrap { position: relative; }
+  input.champ-input {
+    width: 100%;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px 12px;
+    border-radius: 6px;
+    font-size: 14px;
+  }
+  input.champ-input:focus { outline: none; border-color: var(--accent); }
+
+  .suggestions {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-top: 4px;
+    max-height: 220px;
+    overflow-y: auto;
+    z-index: 10;
+    display: none;
+  }
+  .suggestions.open { display: block; }
+  .suggestion-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .suggestion-item:hover { background: #262626; }
+  .suggestion-item img { width: 24px; height: 24px; border-radius: 4px; }
+
+  .submit-row { margin-top: 20px; }
+  button.submit {
+    background: var(--accent);
+    color: white;
+    border: none;
+    padding: 12px 20px;
+    border-radius: 6px;
+    font-size: 14px;
+    cursor: pointer;
+    width: 100%;
+  }
+  button.submit:disabled { opacity: 0.5; cursor: default; }
+
+  .result {
+    margin-top: 24px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    white-space: pre-wrap;
+    line-height: 1.5;
+    font-size: 14px;
+    display: none;
+  }
+  .result.open { display: block; }
+  .error { color: #ff6b6b; }
+  .loading { color: var(--muted); }
+</style>
+</head>
+<body>
+
+<h1>Matchup Lookup</h1>
+
+<div class="positions">
+  <button data-pos="top" class="active">Top</button>
+  <button data-pos="jungle">Jungle</button>
+  <button data-pos="mid">Mid</button>
+  <button data-pos="bot">Bot</button>
+  <button data-pos="support">Support</button>
+</div>
+
+<div id="matchup-form"></div>
+
+<div class="submit-row">
+  <button class="submit" id="submit-btn">Get Matchup Info</button>
+</div>
+
+<div class="result" id="result"></div>
+
+<script>
+let champions = [];
+let currentPos = 'top';
+
+const soloSlots = [
+  { key: 'you', label: 'You' },
+  { key: 'enemy', label: 'Enemy' }
+];
+const duoSlots = [
+  { key: 'you', label: 'You' },
+  { key: 'partner', label: 'Your Partner' },
+  { key: 'enemy', label: 'Enemy' },
+  { key: 'enemyPartner', label: "Enemy's Partner" }
+];
+
+const selections = {};
+
+async function loadChampions() {
+  const res = await fetch('/api/champions');
+  const data = await res.json();
+  champions = data.champions;
+  data.ddragonVersion = data.version;
+  window.ddragonVersion = data.version;
+  renderForm();
+}
+
+function iconUrl(id) {
+  return `https://ddragon.leagueoflegends.com/cdn/${window.ddragonVersion}/img/champion/${id}.png`;
+}
+
+function slotsForPosition(pos) {
+  return (pos === 'bot' || pos === 'support') ? duoSlots : soloSlots;
+}
+
+function renderForm() {
+  const slots = slotsForPosition(currentPos);
+  const container = document.getElementById('matchup-form');
+  container.innerHTML = '';
+
+  if (slots === soloSlots) {
+    container.appendChild(buildRow([slots[0], slots[1]]));
+  } else {
+    container.appendChild(buildRow([slots[0], slots[1]]));
+    container.appendChild(buildRow([slots[2], slots[3]]));
+  }
+}
+
+function buildRow(pair) {
+  const row = document.createElement('div');
+  row.className = 'matchup-row';
+  pair.forEach((slot, i) => {
+    row.appendChild(buildSide(slot));
+    if (i === 0) {
+      const vs = document.createElement('div');
+      vs.className = 'vs';
+      vs.textContent = 'vs';
+      row.appendChild(vs);
+    }
+  });
+  return row;
+}
+
+function buildSide(slot) {
+  const wrap = document.createElement('div');
+  wrap.className = 'side';
+
+  const inputWrap = document.createElement('div');
+  inputWrap.className = 'champ-input-wrap';
+
+  const input = document.createElement('input');
+  input.className = 'champ-input';
+  input.placeholder = slot.label;
+  input.autocomplete = 'off';
+  input.dataset.key = slot.key;
+
+  const suggestions = document.createElement('div');
+  suggestions.className = 'suggestions';
+
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    delete selections[slot.key];
+    const exact = champions.find(c => c.name.toLowerCase() === q);
+    if (exact) selections[slot.key] = exact.name;
+    if (!q) { suggestions.classList.remove('open'); return; }
+    const matches = champions.filter(c => c.name.toLowerCase().includes(q)).slice(0, 8);
+    suggestions.innerHTML = '';
+    matches.forEach(c => {
+      const item = document.createElement('div');
+      item.className = 'suggestion-item';
+      const img = document.createElement('img');
+      img.src = iconUrl(c.id);
+      const span = document.createElement('span');
+      span.textContent = c.name;
+      item.appendChild(img);
+      item.appendChild(span);
+      item.addEventListener('click', () => {
+        input.value = c.name;
+        selections[slot.key] = c.name;
+        suggestions.classList.remove('open');
+      });
+      suggestions.appendChild(item);
+    });
+    suggestions.classList.toggle('open', matches.length > 0);
+  });
+
+  input.addEventListener('blur', () => {
+    setTimeout(() => suggestions.classList.remove('open'), 150);
+  });
+
+  inputWrap.appendChild(input);
+  inputWrap.appendChild(suggestions);
+  wrap.appendChild(inputWrap);
+  return wrap;
+}
+
+document.querySelectorAll('.positions button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.positions button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentPos = btn.dataset.pos;
+    for (const k in selections) delete selections[k];
+    renderForm();
+    document.getElementById('result').classList.remove('open');
+  });
+});
+
+document.getElementById('submit-btn').addEventListener('click', async () => {
+  const slots = slotsForPosition(currentPos);
+  const names = slots.map(s => selections[s.key]).filter(Boolean);
+
+  if (names.length < slots.length) {
+    showResult('Please select all champions before submitting.', true);
+    return;
+  }
+
+  showResult('Loading...', false, true);
+
+  try {
+    const res = await fetch('/api/matchup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ champions: names })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showResult(data.error || 'Something went wrong.', true);
+    } else {
+      showResult(data.result, false);
+    }
+  } catch (err) {
+    showResult('Network error. Try again.', true);
+  }
+});
+
+function showResult(text, isError, isLoading) {
+  const el = document.getElementById('result');
+  el.textContent = text;
+  el.className = 'result open' + (isError ? ' error' : '') + (isLoading ? ' loading' : '');
+}
+
+loadChampions();
+</script>
+
+</body>
+</html>
