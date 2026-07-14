@@ -64,7 +64,11 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
     return res.status(400).json({ error: `Champion(s) not found: ${missing.join(', ')}` });
   }
 
-  const prompt = `Give a short strategic breakdown for this League of Legends matchup:\n\n${summaries.join('\n')}\n\nCover key power spikes, threats, and tips for playing against this combo.`;
+const matchupLabel = champions.length === 2
+  ? `${champions[0]} vs ${champions[1]}`
+  : `${champions[0]} & ${champions[1]} vs ${champions[2]} & ${champions[3]}`;
+
+const prompt = 'For the ${matchupLabel} matchup, provide a quick response where the first bullet point details the core mechanic or main trade pattern I must keep in mind, followed by two trailing bullet points covering secondary or contextual factors that are crucial for the lane.';
 
   try {
     const response = await ai.models.generateContent({
