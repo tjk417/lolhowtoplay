@@ -21,7 +21,7 @@
   --border: #cfcfd3;
   --text: #1c1c1e;
   --muted: #5a5a5f;
-  --accent: #4a7dff;
+  --accent: #C79B3B;
   }
   * { box-sizing: border-box; }
   body {
@@ -196,14 +196,21 @@
 
   .submit-row { margin-top: 20px; }
   button.submit {
-    background: var(--accent);
-    color: white;
-    border: none;
+    background: #d4d4d8;
+    color: #1c1c1e;
+    border: 1px solid #b8b8bd;
     padding: 12px 20px;
     border-radius: 6px;
     font-size: 14px;
+    font-weight: 500;
     cursor: pointer;
     width: 100%;
+    box-shadow: 0 2px 0 #b8b8bd;
+  }
+  button.submit:hover { background: #c8c8cd; }
+  button.submit:active {
+    box-shadow: 0 1px 0 #b8b8bd;
+    transform: translateY(1px);
   }
   button.submit:disabled { opacity: 0.5; cursor: default; }
 
