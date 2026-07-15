@@ -3,7 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Matchup Lookup</title>
+<title>LaneScope</title>
+<link rel="icon" type="image/jpeg" href="/favicon.jpg">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
 <style>
     :root {
   --bg: #e4e4e7;
@@ -49,6 +51,19 @@
     align-items: center;
     gap: 12px;
     margin-bottom: 12px;
+  }
+
+  .team-row {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+  .team-divider {
+    text-align: center;
+    color: var(--muted);
+    font-weight: 700;
+    font-size: 14px;
+    margin: 4px 0 12px;
   }
   .side {
     flex: 1;
@@ -230,7 +245,8 @@ const duoSlots = [
   { key: 'enemyPartner', label: "Enemy's Partner" }
 ];
 
-const selections = {};
+const selectionsByPos = { top: {}, jungle: {}, mid: {}, bot: {}, support: {} };
+const resultsByPos = {};
 
 async function loadChampions() {
   const res = await fetch('/api/champions');
@@ -256,9 +272,17 @@ function renderForm() {
   if (slots === soloSlots) {
     container.appendChild(buildRow([slots[0], slots[1]]));
   } else {
-    container.appendChild(buildRow([slots[0], slots[1]]));
-    container.appendChild(buildRow([slots[2], slots[3]]));
+    container.appendChild(buildTeamRow([slots[0], slots[1]]));
+    container.appendChild(buildDivider());
+    container.appendChild(buildTeamRow([slots[2], slots[3]]));
   }
+}
+
+function buildDivider() {
+  const divider = document.createElement('div');
+  divider.className = 'team-divider';
+  divider.textContent = 'VS';
+  return divider;
 }
 
 function buildRow(pair) {
@@ -276,13 +300,22 @@ function buildRow(pair) {
   return row;
 }
 
+function buildTeamRow(slotsInTeam) {
+  const row = document.createElement('div');
+  row.className = 'team-row';
+  slotsInTeam.forEach(slot => {
+    row.appendChild(buildSide(slot));
+  });
+  return row;
+}
+
 function buildSide(slot) {
   const wrap = document.createElement('div');
   wrap.className = 'side';
+  const selections = selectionsByPos[currentPos];
 
   const preview = document.createElement('div');
   preview.className = 'champ-preview';
-  preview.innerHTML = '<span class="champ-preview-placeholder">?</span>';
 
   const inputWrap = document.createElement('div');
   inputWrap.className = 'champ-input-wrap';
@@ -297,11 +330,18 @@ function buildSide(slot) {
   suggestions.className = 'suggestions';
 
   function setPreview(champ) {
-    if (!champ) {
-      preview.innerHTML = '<span class="champ-preview-placeholder">?</span>';
-      return;
-    }
-    preview.innerHTML = `<img src="${iconUrl(champ.id)}" class="champ-preview-img">`;
+    preview.innerHTML = champ
+      ? `<img src="${iconUrl(champ.id)}" class="champ-preview-img">`
+      : '<span class="champ-preview-placeholder">?</span>';
+  }
+
+  const existing = selections[slot.key];
+  if (existing) {
+    const existingChamp = champions.find(c => c.name === existing);
+    input.value = existing;
+    setPreview(existingChamp || null);
+  } else {
+    setPreview(null);
   }
 
   input.addEventListener('input', () => {
@@ -353,15 +393,23 @@ document.querySelectorAll('.positions button').forEach(btn => {
     document.querySelectorAll('.positions button').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     currentPos = btn.dataset.pos;
-    for (const k in selections) delete selections[k];
     renderForm();
-    document.getElementById('result').classList.remove('open');
+
+    const saved = resultsByPos[currentPos];
+    if (saved) {
+      showGeminiBubble(saved.geminiText, saved.isError, false);
+      showAbilities(saved.enemyAbilities || null);
+    } else {
+      document.getElementById('result').classList.remove('open');
+    }
   });
 });
 
 document.getElementById('submit-btn').addEventListener('click', async () => {
   const slots = slotsForPosition(currentPos);
+  const selections = selectionsByPos[currentPos];
   const names = slots.map(s => selections[s.key]).filter(Boolean);
+  const posAtSubmit = currentPos;
 
   if (names.length < slots.length) {
     showAbilities(null);
@@ -378,7 +426,11 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
     body: JSON.stringify({ champions: names })
   })
     .then(res => res.json())
-    .then(data => showAbilities(data.enemyAbilities))
+    .then(data => {
+      if (!resultsByPos[posAtSubmit]) resultsByPos[posAtSubmit] = {};
+      resultsByPos[posAtSubmit].enemyAbilities = data.enemyAbilities;
+      if (posAtSubmit === currentPos) showAbilities(data.enemyAbilities);
+    })
     .catch(() => {});
 
   try {
@@ -388,13 +440,21 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
       body: JSON.stringify({ champions: names })
     });
     const data = await res.json();
+    if (!resultsByPos[posAtSubmit]) resultsByPos[posAtSubmit] = {};
     if (!res.ok) {
-      showGeminiBubble(data.error || 'Something went wrong.', true);
+      resultsByPos[posAtSubmit].geminiText = data.error || 'Something went wrong.';
+      resultsByPos[posAtSubmit].isError = true;
+      if (posAtSubmit === currentPos) showGeminiBubble(resultsByPos[posAtSubmit].geminiText, true);
     } else {
-      showGeminiBubble(data.result, false);
+      resultsByPos[posAtSubmit].geminiText = data.result;
+      resultsByPos[posAtSubmit].isError = false;
+      if (posAtSubmit === currentPos) showGeminiBubble(data.result, false);
     }
   } catch (err) {
-    showGeminiBubble('Network error. Try again.', true);
+    if (!resultsByPos[posAtSubmit]) resultsByPos[posAtSubmit] = {};
+    resultsByPos[posAtSubmit].geminiText = 'Network error. Try again.';
+    resultsByPos[posAtSubmit].isError = true;
+    if (posAtSubmit === currentPos) showGeminiBubble('Network error. Try again.', true);
   }
 });
 
@@ -403,7 +463,7 @@ function showGeminiBubble(text, isError, isLoading) {
   el.classList.add('open');
   const bubble = document.getElementById('gemini-bubble');
   bubble.className = 'gemini-bubble' + (isError ? ' error' : '') + (isLoading ? ' loading' : '');
-  bubble.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
+  bubble.innerHTML = isError || isLoading ? escapeHtml(text) : marked.parse(text);
 }
 
 function abilityRow(iconUrl, name, subtext) {
