@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Matchup Lookup</title>
 <style>
-  :root {
-    --bg: #121212;
-    --panel: #1c1c1c;
-    --border: #2e2e2e;
-    --text: #e6e6e6;
-    --muted: #9a9a9a;
-    --accent: #4a7dff;
+    :root {
+  --bg: #e4e4e7;
+  --panel: #fafafa;
+  --border: #cfcfd3;
+  --text: #1c1c1e;
+  --muted: #5a5a5f;
+  --accent: #4a7dff;
   }
   * { box-sizing: border-box; }
   body {
@@ -56,6 +56,81 @@
     flex-direction: column;
     gap: 8px;
   }
+
+   .champ-preview {
+    width: 96px;
+    height: 96px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    margin: 0 auto 8px auto;
+  }
+  .champ-preview-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .champ-preview-placeholder {
+    font-size: 32px;
+    color: var(--muted);
+  }
+
+  .gemini-bubble {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    line-height: 1.5;
+    font-size: 15px;
+  }
+
+  .abilities-heading {
+    text-align: center;
+    font-size: 18px;
+    font-weight: 700;
+    margin: 20px 0 12px;
+  }
+  .abilities-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin-top: 12px;
+  }
+  .abilities-title {
+    font-weight: 600;
+    font-size: 15px;
+    margin-bottom: 10px;
+  }
+  .ability-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ability-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .ability-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+  .ability-name {
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .ability-subtext {
+    font-size: 15px;
+    color: var(--muted);
+  }
+
   .vs { color: var(--muted); font-size: 13px; padding: 0 4px; }
 
   .champ-input-wrap { position: relative; }
@@ -111,13 +186,6 @@
 
   .result {
     margin-top: 24px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 16px;
-    white-space: pre-wrap;
-    line-height: 1.5;
-    font-size: 14px;
     display: none;
   }
   .result.open { display: block; }
@@ -126,8 +194,6 @@
 </style>
 </head>
 <body>
-
-<h1>Matchup Lookup</h1>
 
 <div class="positions">
   <button data-pos="top" class="active">Top</button>
@@ -143,7 +209,11 @@
   <button class="submit" id="submit-btn">Get Matchup Info</button>
 </div>
 
-<div class="result" id="result"></div>
+<div class="result" id="result">
+  <div class="gemini-bubble" id="gemini-bubble"></div>
+  <div id="abilities-header"></div>
+  <div id="abilities-container"></div>
+</div>
 
 <script>
 let champions = [];
@@ -166,7 +236,6 @@ async function loadChampions() {
   const res = await fetch('/api/champions');
   const data = await res.json();
   champions = data.champions;
-  data.ddragonVersion = data.version;
   window.ddragonVersion = data.version;
   renderForm();
 }
@@ -211,6 +280,10 @@ function buildSide(slot) {
   const wrap = document.createElement('div');
   wrap.className = 'side';
 
+  const preview = document.createElement('div');
+  preview.className = 'champ-preview';
+  preview.innerHTML = '<span class="champ-preview-placeholder">?</span>';
+
   const inputWrap = document.createElement('div');
   inputWrap.className = 'champ-input-wrap';
 
@@ -223,11 +296,24 @@ function buildSide(slot) {
   const suggestions = document.createElement('div');
   suggestions.className = 'suggestions';
 
+  function setPreview(champ) {
+    if (!champ) {
+      preview.innerHTML = '<span class="champ-preview-placeholder">?</span>';
+      return;
+    }
+    preview.innerHTML = `<img src="${iconUrl(champ.id)}" class="champ-preview-img">`;
+  }
+
   input.addEventListener('input', () => {
     const q = input.value.trim().toLowerCase();
     delete selections[slot.key];
     const exact = champions.find(c => c.name.toLowerCase() === q);
-    if (exact) selections[slot.key] = exact.name;
+    if (exact) {
+      selections[slot.key] = exact.name;
+      setPreview(exact);
+    } else {
+      setPreview(null);
+    }
     if (!q) { suggestions.classList.remove('open'); return; }
     const matches = champions.filter(c => c.name.toLowerCase().includes(q)).slice(0, 8);
     suggestions.innerHTML = '';
@@ -243,6 +329,7 @@ function buildSide(slot) {
       item.addEventListener('click', () => {
         input.value = c.name;
         selections[slot.key] = c.name;
+        setPreview(c);
         suggestions.classList.remove('open');
       });
       suggestions.appendChild(item);
@@ -256,6 +343,7 @@ function buildSide(slot) {
 
   inputWrap.appendChild(input);
   inputWrap.appendChild(suggestions);
+  wrap.appendChild(preview);
   wrap.appendChild(inputWrap);
   return wrap;
 }
@@ -276,11 +364,22 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
   const names = slots.map(s => selections[s.key]).filter(Boolean);
 
   if (names.length < slots.length) {
-    showResult('Please select all champions before submitting.', true);
+    showAbilities(null);
+    showGeminiBubble('Please select all champions before submitting.', true);
     return;
   }
 
-  showResult('Loading...', false, true);
+  showAbilities(null);
+  showGeminiBubble('Loading...', false, true);
+
+  fetch('/api/abilities', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ champions: names })
+  })
+    .then(res => res.json())
+    .then(data => showAbilities(data.enemyAbilities))
+    .catch(() => {});
 
   try {
     const res = await fetch('/api/matchup', {
@@ -290,19 +389,66 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
     });
     const data = await res.json();
     if (!res.ok) {
-      showResult(data.error || 'Something went wrong.', true);
+      showGeminiBubble(data.error || 'Something went wrong.', true);
     } else {
-      showResult(data.result, false);
+      showGeminiBubble(data.result, false);
     }
   } catch (err) {
-    showResult('Network error. Try again.', true);
+    showGeminiBubble('Network error. Try again.', true);
   }
 });
 
-function showResult(text, isError, isLoading) {
+function showGeminiBubble(text, isError, isLoading) {
   const el = document.getElementById('result');
-  el.textContent = text;
-  el.className = 'result open' + (isError ? ' error' : '') + (isLoading ? ' loading' : '');
+  el.classList.add('open');
+  const bubble = document.getElementById('gemini-bubble');
+  bubble.className = 'gemini-bubble' + (isError ? ' error' : '') + (isLoading ? ' loading' : '');
+  bubble.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
+}
+
+function abilityRow(iconUrl, name, subtext) {
+  return `<div class="ability-row">
+    <img src="${iconUrl}" class="ability-icon">
+    <div>
+      <div class="ability-name">${name}</div>
+      ${subtext ? `<div class="ability-subtext">${subtext}</div>` : ''}
+    </div>
+  </div>`;
+}
+
+function showAbilities(enemyAbilities) {
+  const header = document.getElementById('abilities-header');
+  const container = document.getElementById('abilities-container');
+  if (!enemyAbilities) {
+    header.innerHTML = '';
+    container.innerHTML = '';
+    return;
+  }
+  header.innerHTML = `<h2 class="abilities-heading">Enemy's Abilities</h2>`;
+  container.innerHTML = enemyAbilities.filter(Boolean).map(champ => {
+    const passiveIconUrl = `https://ddragon.leagueoflegends.com/cdn/${window.ddragonVersion}/img/passive/${champ.passive.icon}`;
+    const passiveRow = abilityRow(passiveIconUrl, `Passive — ${champ.passive.name}`, null);
+
+    const spellRows = champ.spells.map(s => {
+      const iconUrl = `https://ddragon.leagueoflegends.com/cdn/${window.ddragonVersion}/img/spell/${s.icon}`;
+      const subtext = `CD ${s.cooldown.join('/')}s · Cost ${s.cost.join('/')} ${s.costType}`;
+      return abilityRow(iconUrl, `${s.key} — ${s.name}`, subtext);
+    }).join('');
+
+    return `<div class="abilities-card">
+      <div class="abilities-title">${champ.name} Abilities</div>
+      <div class="ability-list">
+        ${passiveRow}
+        ${spellRows}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
 }
 
 loadChampions();

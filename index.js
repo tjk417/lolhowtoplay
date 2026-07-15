@@ -13,6 +13,7 @@ const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
 const DDRAGON_VERSION = '16.13.1';
 let championData = null;
+const matchupCache = new Map();
 
 async function loadChampionData() {
   if (championData) return championData;
@@ -37,6 +38,59 @@ async function getChampionSummary(name) {
   return `${champ.name} (${champ.title}): ${champ.tags.join(', ')} champion. ${champ.blurb}`;
 }
 
+async function getChampionAbilities(name) {
+  const data = await loadChampionData();
+  const champ = findChampionByName(name, data);
+  if (!champ) return null;
+
+  const res = await fetch(`https://ddragon.leagueoflegends.com/cdn/${DDRAGON_VERSION}/data/en_US/champion/${champ.id}.json`);
+  const detail = await res.json();
+  const info = detail.data[champ.id];
+
+  const passive = {
+    name: info.passive.name,
+    description: info.passive.description,
+    icon: info.passive.image.full
+  };
+
+  const spells = info.spells.map((s, i) => ({
+    key: ['Q', 'W', 'E', 'R'][i],
+    name: s.name,
+    cooldown: s.cooldown,
+    cost: s.cost,
+    costType: s.costType,
+    icon: s.image.full
+  }));
+
+  return { name: champ.name, passive, spells };
+}
+
+function cacheKey(champions) {
+  return champions.map(c => c.toLowerCase().trim()).sort().join('|');
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function callGeminiWithRetry(prompt, retries = 2) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-flash-latest',
+        contents: prompt,
+      });
+      return response.text;
+    } catch (err) {
+      const isLastAttempt = attempt === retries;
+      if (isLastAttempt) throw err;
+      const delay = 1000 * Math.pow(2, attempt);
+      console.log(`Gemini call failed (attempt ${attempt + 1}), retrying in ${delay}ms...`);
+      await sleep(delay);
+    }
+  }
+}
+
 app.get('/api/champions', async (req, res) => {
   const data = await loadChampionData();
   const list = Object.values(data)
@@ -46,9 +100,30 @@ app.get('/api/champions', async (req, res) => {
 });
 
 const matchupLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 1 hour
-  max: 100, // 100 requests per IP per hour
+  windowMs: 15 * 60 * 1000,
+  max: 100,
   message: { error: 'Too many requests. Please try again later.' },
+});
+
+app.post('/api/abilities', async (req, res) => {
+  const { champions } = req.body;
+
+  if (!champions || !Array.isArray(champions) || champions.length < 2) {
+    return res.status(400).json({ error: 'Provide an array of at least 2 champion names.' });
+  }
+
+  const summaries = await Promise.all(champions.map(getChampionSummary));
+  const missing = champions.filter((_, i) => !summaries[i]);
+  if (missing.length > 0) {
+    return res.status(400).json({ error: `Champion(s) not found: ${missing.join(', ')}` });
+  }
+
+  const enemyNames = champions.length === 2
+    ? [champions[1]]
+    : [champions[2], champions[3]];
+  const enemyAbilities = await Promise.all(enemyNames.map(getChampionAbilities));
+
+  res.json({ enemyAbilities });
 });
 
 app.post('/api/matchup', matchupLimiter, async (req, res) => {
@@ -64,18 +139,21 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
     return res.status(400).json({ error: `Champion(s) not found: ${missing.join(', ')}` });
   }
 
-const matchupLabel = champions.length === 2
-  ? `${champions[0]} vs ${champions[1]}`
-  : `${champions[0]} & ${champions[1]} vs ${champions[2]} & ${champions[3]}`;
+  const key = cacheKey(champions);
+  if (matchupCache.has(key)) {
+    return res.json({ result: matchupCache.get(key), cached: true });
+  }
 
-const prompt = 'For the ${matchupLabel} matchup, provide a quick response where the first bullet point details the core mechanic or main trade pattern I must keep in mind, followed by two trailing bullet points covering secondary or contextual factors that are crucial for the lane.';
+  const matchupLabel = champions.length === 2
+    ? `${champions[0]} vs ${champions[1]}`
+    : `${champions[0]} & ${champions[1]} vs ${champions[2]} & ${champions[3]}`;
+
+  const prompt = `For the ${matchupLabel} matchup, provide a quick response where the first bullet point details the core mechanic or main trade pattern I must keep in mind, followed by two trailing bullet points covering secondary or contextual factors that are crucial for the lane.`;
 
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-flash-latest',
-      contents: prompt,
-    });
-    res.json({ result: response.text });
+    const text = await callGeminiWithRetry(prompt);
+    matchupCache.set(key, text);
+    res.json({ result: text, cached: false });
   } catch (err) {
     console.error(err);
     res.status(502).json({ error: 'Gemini request failed. Try again shortly.' });
