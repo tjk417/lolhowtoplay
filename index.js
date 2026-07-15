@@ -148,13 +148,21 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
     ? `${champions[0]} vs ${champions[1]}`
     : `${champions[0]} & ${champions[1]} vs ${champions[2]} & ${champions[3]}`;
 
-const prompt = `For the ${matchupLabel} matchup, provide a quick response in markdown format with exactly three bullet points.
+  const prompt = `For the ${matchupLabel} matchup, provide a quick response in markdown format with exactly three bullet points, followed by two labeled lines.
 
-The first bullet point should detail the core mechanic or main trade pattern I must keep in mind. Follow it with a blank line to visually separate it from the rest.
+  The first bullet point should detail the core mechanic or main trade pattern I must keep in mind. Start this point with bold "**Core trade pattern:**"
 
-The second and third bullet points should cover secondary or contextual factors that are crucial for the lane, and should be placed close together without a blank line between them.
+  The second and third bullet points should cover secondary or contextual factors that are crucial for the lane, and should be placed close together without a blank line between them.
 
-Use markdown bold (**text**) to highlight key terms or ability names within each point.`;
+  Use markdown bold (**text**) to highlight key terms or ability names within each point.
+
+  After the three bullet points, add a blank line, then these two lines, each as their own separate line with a blank line between them:
+
+  **Stronger Level 1:** [answer]
+  **Upper hand overall:** [answer]
+
+  Keep both of these answers short — a champion name or a brief phrase, not a full sentence.`;
+
   try {
     const text = await callGeminiWithRetry(prompt);
     matchupCache.set(key, text);

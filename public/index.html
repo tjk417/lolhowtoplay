@@ -191,7 +191,7 @@
     cursor: pointer;
     font-size: 14px;
   }
-  .suggestion-item:hover { background: #262626; }
+  .suggestion-item:hover { background: #ececef; }
   .suggestion-item img { width: 24px; height: 24px; border-radius: 4px; }
 
   .submit-row { margin-top: 20px; }
@@ -220,7 +220,6 @@
 
 <div class="positions">
   <button data-pos="top" class="active">Top</button>
-  <button data-pos="jungle">Jungle</button>
   <button data-pos="mid">Mid</button>
   <button data-pos="bot">Bot</button>
   <button data-pos="support">Support</button>
@@ -253,7 +252,7 @@ const duoSlots = [
   { key: 'enemyPartner', label: "Enemy's Partner" }
 ];
 
-const selectionsByPos = { top: {}, jungle: {}, mid: {}, bot: {}, support: {} };
+const selectionsByPos = { top: {}, mid: {}, bot: {}, support: {} };
 const resultsByPos = {};
 
 async function loadChampions() {
