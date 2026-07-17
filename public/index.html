@@ -36,6 +36,31 @@
   }
   h1 { font-size: 20px; font-weight: 600; margin-bottom: 24px; }
 
+  .site-header {
+    background: #2d6a4f;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 24px;
+    margin: -32px -16px 32px -16px;
+  }
+  .header-logo {
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    object-fit: cover;
+  }
+  .header-title {
+    color: white;
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .page-content {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 0 16px;
+  }
+
   .positions {
     display: flex;
     gap: 8px;
@@ -235,6 +260,13 @@
 </style>
 </head>
 <body>
+
+<header class="site-header">
+  <img src="/favicon.jpg" alt="LaneScope logo" class="header-logo">
+  <span class="header-title">LaneScope</span>
+</header>
+
+<div class="page-content">
 
 <div class="positions">
   <button data-pos="top" class="active">Top</button>
