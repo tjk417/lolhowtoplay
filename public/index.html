@@ -516,8 +516,6 @@ function showAbilities(enemyAbilities) {
     : `${names.join(' & ')}'s Abilities`;
   header.innerHTML = `<h2 class="abilities-heading">${headingText}</h2>`;
   container.innerHTML = enemyAbilities.filter(Boolean).map(champ => {
-  header.innerHTML = `<h2 class="abilities-heading">Enemy's Abilities</h2>`;
-  container.innerHTML = enemyAbilities.filter(Boolean).map(champ => {
     const passiveIconUrl = `https://ddragon.leagueoflegends.com/cdn/${window.ddragonVersion}/img/passive/${champ.passive.icon}`;
     const passiveRow = abilityRow(passiveIconUrl, `Passive — ${champ.passive.name}`, null);
 
