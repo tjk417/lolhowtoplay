@@ -1,6 +1,6 @@
 const express = require('express');
 require('dotenv').config();
-const { Pool } = require('pg'); 
+const { Pool } = require('pg');
 const { GoogleGenAI } = require('@google/genai');
 const rateLimit = require('express-rate-limit');
 
@@ -14,20 +14,23 @@ const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
 const DDRAGON_VERSION = '16.13.1';
 let championData = null;
-const matchupCache = new Map();
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 });
 
 async function initDb() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS matchup_cache (
-      key TEXT PRIMARY KEY,
-      result TEXT NOT NULL,
-      created_at TIMESTAMP DEFAULT NOW()
-    )
-  `);
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS matchup_cache (
+        key TEXT PRIMARY KEY,
+        result TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
+  } catch (err) {
+    console.log('Database not available (this is expected in local dev without Postgres running).');
+  }
 }
 initDb();
 
@@ -151,7 +154,7 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
   const abilitiesText = allAbilities.filter(Boolean).map(champ => {
     const spellLines = champ.spells.map(s => `${s.key} (${s.name}): ${s.description}`).join('\n');
     return `${champ.name}:\n${spellLines}`;
-  }).join('\n\n'); //abilities text
+  }).join('\n\n');
 
   if (!champions || !Array.isArray(champions) || champions.length < 2) {
     return res.status(400).json({ error: 'Provide an array of at least 2 champion names.' });
@@ -164,16 +167,24 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
   }
 
   const key = cacheKey(champions);
-  const cached = await pool.query('SELECT result FROM matchup_cache WHERE key = $1', [key]);
-  if (cached.rows.length > 0) {
-    return res.json({ result: cached.rows[0].result, cached: true });
+  try {
+    const cached = await pool.query('SELECT result FROM matchup_cache WHERE key = $1', [key]);
+    if (cached.rows.length > 0) {
+      return res.json({ result: cached.rows[0].result, cached: true });
+    }
+  } catch (err) {
+    console.log('Cache lookup skipped (database unavailable).');
   }
 
   const matchupLabel = champions.length === 2
     ? `${champions[0]} vs ${champions[1]}`
     : `${champions[0]} & ${champions[1]} vs ${champions[2]} & ${champions[3]}`;
 
-  const prompt = `For the ${matchupLabel} matchup, provide a quick response in markdown format with exactly three bullet points, followed by two labeled lines.
+  const prompt = `Here is real ability data for the champions in this matchup:
+
+${abilitiesText}
+
+For the ${matchupLabel} matchup, using only the ability information provided above (not assumptions), provide a quick response in markdown format with exactly three bullet points, followed by two labeled lines.
   
   The first bullet point should detail the main trade pattern or the main idea of the matchup. Start this point with bold "**Core trade pattern:**"
 
@@ -190,7 +201,11 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
 
   try {
     const text = await callGeminiWithRetry(prompt);
-    await pool.query('INSERT INTO matchup_cache (key, result) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [key, text]);
+    try {
+      await pool.query('INSERT INTO matchup_cache (key, result) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [key, text]);
+    } catch (err) {
+      console.log('Cache write skipped (database unavailable).');
+    }
     res.json({ result: text, cached: false });
   } catch (err) {
     console.error(err);
