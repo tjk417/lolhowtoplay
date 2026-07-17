@@ -23,7 +23,7 @@
   --border: #cfcfd3;
   --text: #1c1c1e;
   --muted: #5a5a5f;
-  --accent: #34995e;
+  --accent: #35a162;
   }
   * { box-sizing: border-box; }
   body {
@@ -196,6 +196,11 @@
     color: var(--text);
   }
 
+  .feedback-divider {
+    border: none;
+    border-top: 2px solid #070707;
+    margin: 32px 0 24px 0;
+  }
   .vs { color: var(--muted); font-size: 13px; padding: 0 4px; }
 
   .champ-input-wrap { position: relative; }
@@ -292,6 +297,14 @@
   <div id="abilities-container"></div>
   <h2 class="matchup-guide-heading">Matchup Guide</h2>
   <div class="gemini-bubble" id="gemini-bubble"></div>
+</div>
+
+<div class="feedback-section">
+  <hr class="feedback-divider">
+  <h2 class="feedback-heading">Feedback</h2>
+  <textarea id="feedback-input" class="feedback-textarea" placeholder="Something you wish it did or is something broken? Let me know."></textarea>
+  <button id="feedback-submit" class="feedback-submit">Send Feedback</button>
+  <div id="feedback-status" class="feedback-status"></div>
 </div>
 
 <script>
@@ -577,6 +590,34 @@ function escapeHtml(str) {
   div.textContent = str;
   return div.innerHTML;
 }
+document.getElementById('feedback-submit').addEventListener('click', async () => {
+  const input = document.getElementById('feedback-input');
+  const status = document.getElementById('feedback-status');
+  const message = input.value.trim();
+
+  if (!message) {
+    status.textContent = 'Please enter some feedback first.';
+    return;
+  }
+
+  status.textContent = 'Sending...';
+
+  try {
+    const res = await fetch('/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message })
+    });
+    if (res.ok) {
+      status.textContent = 'Thanks! Feedback received.';
+      input.value = '';
+    } else {
+      status.textContent = 'Something went wrong. Try again.';
+    }
+  } catch (err) {
+    status.textContent = 'Network error. Try again.';
+  }
+});
 
 loadChampions();
 </script>

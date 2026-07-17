@@ -28,6 +28,13 @@ async function initDb() {
         created_at TIMESTAMP DEFAULT NOW()
       )
     `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS feedback (
+        id SERIAL PRIMARY KEY,
+        message TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
   } catch (err) {
     console.log('Database not available (this is expected in local dev without Postgres running).');
   }
@@ -210,6 +217,25 @@ For the ${matchupLabel} matchup, using only the ability information provided abo
   } catch (err) {
     console.error(err);
     res.status(502).json({ error: 'Gemini request failed. Try again shortly.' });
+  }
+});
+
+app.post('/api/feedback', async (req, res) => {
+  const { message } = req.body;
+
+  if (!message || typeof message !== 'string' || message.trim().length === 0) {
+    return res.status(400).json({ error: 'Feedback message is required.' });
+  }
+  if (message.length > 1000) {
+    return res.status(400).json({ error: 'Feedback is too long (max 1000 characters).' });
+  }
+
+  try {
+    await pool.query('INSERT INTO feedback (message) VALUES ($1)', [message.trim()]);
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Could not save feedback right now.' });
   }
 });
 
