@@ -1,5 +1,6 @@
 const express = require('express');
 require('dotenv').config();
+const { Pool } = require('pg'); 
 const { GoogleGenAI } = require('@google/genai');
 const rateLimit = require('express-rate-limit');
 
@@ -14,6 +15,21 @@ const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 const DDRAGON_VERSION = '16.13.1';
 let championData = null;
 const matchupCache = new Map();
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+});
+
+async function initDb() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS matchup_cache (
+      key TEXT PRIMARY KEY,
+      result TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `);
+}
+initDb();
 
 async function loadChampionData() {
   if (championData) return championData;
@@ -140,8 +156,9 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
   }
 
   const key = cacheKey(champions);
-  if (matchupCache.has(key)) {
-    return res.json({ result: matchupCache.get(key), cached: true });
+  const cached = await pool.query('SELECT result FROM matchup_cache WHERE key = $1', [key]);
+  if (cached.rows.length > 0) {
+    return res.json({ result: cached.rows[0].result, cached: true });
   }
 
   const matchupLabel = champions.length === 2
@@ -165,7 +182,7 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
 
   try {
     const text = await callGeminiWithRetry(prompt);
-    matchupCache.set(key, text);
+    await pool.query('INSERT INTO matchup_cache (key, result) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [key, text]);
     res.json({ result: text, cached: false });
   } catch (err) {
     console.error(err);
