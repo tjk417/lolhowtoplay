@@ -72,6 +72,7 @@ async function getChampionAbilities(name) {
   const spells = info.spells.map((s, i) => ({
     key: ['Q', 'W', 'E', 'R'][i],
     name: s.name,
+    description: s.description,
     cooldown: s.cooldown,
     cost: s.cost,
     costType: s.costType,
@@ -145,6 +146,13 @@ app.post('/api/abilities', async (req, res) => {
 app.post('/api/matchup', matchupLimiter, async (req, res) => {
   const { champions } = req.body;
 
+  const allAbilities = await Promise.all(champions.map(getChampionAbilities));
+
+  const abilitiesText = allAbilities.filter(Boolean).map(champ => {
+    const spellLines = champ.spells.map(s => `${s.key} (${s.name}): ${s.description}`).join('\n');
+    return `${champ.name}:\n${spellLines}`;
+  }).join('\n\n'); //abilities text
+
   if (!champions || !Array.isArray(champions) || champions.length < 2) {
     return res.status(400).json({ error: 'Provide an array of at least 2 champion names.' });
   }
@@ -167,6 +175,8 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
 
   const prompt = `For the ${matchupLabel} matchup, provide a quick response in markdown format with exactly three bullet points, followed by two labeled lines.
 
+  ${abilitiesText} Here is this information to keep in mind
+  
   The first bullet point should detail the core mechanic or main trade pattern I must keep in mind. Start this point with bold "**Core trade pattern:**"
 
   The second and third bullet points should cover secondary or contextual factors that are crucial for the lane, and should be placed close together without a blank line between them.
