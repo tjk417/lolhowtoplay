@@ -40,21 +40,26 @@
     width: 100%;
     padding: 40px 24px;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
     justify-content: center;
-    gap: 10px;
+    gap: 16px;
   }
   .header-logo {
-    width: 64px;
-    height: 64px;
+    width: 128px;
+    height: 128px;
     border-radius: 8px;
-    object-fit: cover;
+    object-fit: contain;
   }
   .header-title {
     color: white;
-    font-size: 28px;
+    font-size: 60px;
     font-weight: 700;
+  }
+  .header-text-logo {
+    height: 86px;
+    width: auto;
+    object-fit: contain;
   }
   .page-content {
     max-width: 720px;
@@ -264,7 +269,7 @@
 
 <header class="site-header">
   <img src="/logo-homepage.png" alt="LaneScope logo" class="header-logo">
-  <span class="header-title">LaneScope</span>
+  <img src="/text-logo.png" alt="LaneScope" class="header-text-logo">
 </header>
 
 <div class="page-content">
