@@ -174,10 +174,8 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
     : `${champions[0]} & ${champions[1]} vs ${champions[2]} & ${champions[3]}`;
 
   const prompt = `For the ${matchupLabel} matchup, provide a quick response in markdown format with exactly three bullet points, followed by two labeled lines.
-
-  ${abilitiesText} Here is this information to keep in mind
   
-  The first bullet point should detail the core mechanic or main trade pattern I must keep in mind. Start this point with bold "**Core trade pattern:**"
+  The first bullet point should detail the main trade pattern or the main idea of the matchup. Start this point with bold "**Core trade pattern:**"
 
   The second and third bullet points should cover secondary or contextual factors that are crucial for the lane, and should be placed close together without a blank line between them.
 
