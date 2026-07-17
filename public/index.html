@@ -510,6 +510,12 @@ function showAbilities(enemyAbilities) {
     container.innerHTML = '';
     return;
   }
+  const names = enemyAbilities.filter(Boolean).map(c => c.name);
+  const headingText = names.length === 1
+    ? `${names[0]}'s Abilities`
+    : `${names.join(' & ')}'s Abilities`;
+  header.innerHTML = `<h2 class="abilities-heading">${headingText}</h2>`;
+  container.innerHTML = enemyAbilities.filter(Boolean).map(champ => {
   header.innerHTML = `<h2 class="abilities-heading">Enemy's Abilities</h2>`;
   container.innerHTML = enemyAbilities.filter(Boolean).map(champ => {
     const passiveIconUrl = `https://ddragon.leagueoflegends.com/cdn/${window.ddragonVersion}/img/passive/${champ.passive.icon}`;
