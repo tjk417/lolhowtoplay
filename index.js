@@ -158,10 +158,17 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
 
   const allAbilities = await Promise.all(champions.map(getChampionAbilities));
 
-  const abilitiesText = allAbilities.filter(Boolean).map(champ => {
-    const spellLines = champ.spells.map(s => `${s.key} (${s.name}): ${s.description}`).join('\n');
-    return `${champ.name}:\n${spellLines}`;
-  }).join('\n\n');
+  const roleLabels = champions.length === 2
+    ? ['You', 'Enemy']
+    : ['You', 'Your Partner', 'Enemy', "Enemy's Partner"];
+
+  const abilitiesText = allAbilities
+    .map((champ, i) => ({ champ, role: roleLabels[i] }))
+    .filter(entry => entry.champ)
+    .map(({ champ, role }) => {
+      const spellLines = champ.spells.map(s => `${s.key} (${s.name}): ${s.description} [Cooldown: ${s.cooldown.join('/')}s, Cost: ${s.cost.join('/')} ${s.costType}]`).join('\n');
+      return `${role} — ${champ.name}:\n${spellLines}`;
+    }).join('\n\n');
 
   if (!champions || !Array.isArray(champions) || champions.length < 2) {
     return res.status(400).json({ error: 'Provide an array of at least 2 champion names.' });
@@ -193,7 +200,7 @@ ${abilitiesText}
 
 For the ${matchupLabel} matchup, using only the ability information provided above (not assumptions), provide a quick response in markdown format with exactly three bullet points, followed by two labeled lines.
 
-  The first bullet point must identify the enemy's main trading ability — the single ability they are most likely to use to initiate or win trades against me. Include the ability's key and name, and its exact cooldown and cost values from the data above. Start this point with bold "**Enemy's main trading ability:**"
+  The first bullet point must identify the enemy's main trading ability — the single ability they are most likely to use to initiate or win trades against me. Include the ability's key and name, and its exact cooldown and cost values. Start this point with bold "**Enemy's main trading ability:**"
 
   The second bullet point should detail the core mechanic or main trade pattern I must keep in mind, from my perspective as the "You" side. Start this point with bold "**Core trade pattern:**"
 
