@@ -202,13 +202,13 @@ For the ${matchupLabel} matchup, using only the ability information provided abo
 
   The first bullet point must identify the enemy's main trading ability — the single ability they are most likely to use to initiate or win trades against me. Include the ability's key and name, and its exact cooldown and cost values. Start this point with bold "**Enemy's main trading ability:**"
 
-  The second bullet point should detail the core mechanic or main trade pattern I must keep in mind, from my perspective as the "You" side. Start this point with bold "**Core trade pattern:**"
+  The second bullet point should detail the main idea on how I should play the matchup, from my perspective as the "You" side. Start this point with bold "**General Idea:**"
 
   The third bullet point should cover one secondary or contextual factor that is crucial for the lane.
 
   Place the second and third bullet points close together without a blank line between them, but keep a blank line after the first bullet point to separate it from the rest.
 
-  Use markdown bold (**text**) to highlight key terms or ability names within each point.
+  Use markdown bold (**text**) to highlight key terms or ability names or ability's cooldown and cost values within each point.
 
   After the three bullet points, add a blank line, then these two lines, each as their own separate line with a blank line between them:
 
