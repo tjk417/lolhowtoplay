@@ -187,15 +187,19 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
     ? `${champions[0]} vs ${champions[1]}`
     : `${champions[0]} & ${champions[1]} vs ${champions[2]} & ${champions[3]}`;
 
-  const prompt = `Here is real ability data for the champions in this matchup:
+  const prompt = `Here is real ability data for the champions in this matchup, labeled by who is on my side versus the enemy's side:
 
 ${abilitiesText}
 
 For the ${matchupLabel} matchup, using only the ability information provided above (not assumptions), provide a quick response in markdown format with exactly three bullet points, followed by two labeled lines.
-  
-  The first bullet point should detail the main trade pattern or the main idea of the matchup. Start this point with bold "**Core trade pattern:**"
 
-  The second and third bullet points should cover secondary or contextual factors that are crucial for the lane, and should be placed close together without a blank line between them.
+  The first bullet point must identify the enemy's main trading ability — the single ability they are most likely to use to initiate or win trades against me. Include the ability's key and name, and its exact cooldown and cost values from the data above. Start this point with bold "**Enemy's main trading ability:**"
+
+  The second bullet point should detail the core mechanic or main trade pattern I must keep in mind, from my perspective as the "You" side. Start this point with bold "**Core trade pattern:**"
+
+  The third bullet point should cover one secondary or contextual factor that is crucial for the lane.
+
+  Place the second and third bullet points close together without a blank line between them, but keep a blank line after the first bullet point to separate it from the rest.
 
   Use markdown bold (**text**) to highlight key terms or ability names within each point.
 
