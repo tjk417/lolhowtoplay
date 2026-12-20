@@ -313,11 +313,31 @@ function formatCost(cost, costType) {
   return type ? `${formatValues(cost)} ${type}` : formatValues(cost);
 }
 
-function abilityRow(iconUrl, key, name, cooldown, cost) {
+// Data Dragon descriptions contain game markup like <physicalDamage>…</physicalDamage>.
+// Keep line breaks, drop every other tag, then escape so it's safe to put in the page.
+function cleanDescription(raw) {
+  const text = (raw || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\{\{.*?\}\}/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return escapeHtml(text).replace(/\n/g, '<br>');
+}
+
+function abilityRow(iconUrl, key, name, cooldown, cost, description) {
   const costClass = cost === 'No cost' || cost === '—' ? 'num muted' : 'num';
   const cdClass = cooldown === '—' ? 'num muted' : 'num';
+  const desc = cleanDescription(description);
+  // tabindex="0" makes the icon focusable, so a tap on a phone opens the tooltip too
+  const icon = desc
+    ? `<span class="ability-icon-wrap" tabindex="0">
+        <img src="${iconUrl}" class="ability-icon" alt="${escapeHtml(name)}">
+        <span class="ability-tooltip" role="tooltip"><strong>${escapeHtml(name)}</strong>${desc}</span>
+      </span>`
+    : `<img src="${iconUrl}" class="ability-icon" alt="">`;
   return `<tr>
-    <td class="icon-cell"><img src="${iconUrl}" class="ability-icon" alt=""></td>
+    <td class="icon-cell">${icon}</td>
     <td><span class="ability-key">${key}</span> <span class="ability-name">${name}</span></td>
     <td class="${cdClass}">${cooldown}</td>
     <td class="${costClass}">${cost}</td>
@@ -340,11 +360,11 @@ function showAbilities(enemyAbilities) {
   const champs = enemyAbilities.filter(Boolean);
   container.innerHTML = champs.map(champ => {
     const passiveIconUrl = `https://ddragon.leagueoflegends.com/cdn/${window.ddragonVersion}/img/passive/${champ.passive.icon}`;
-    const passiveRow = abilityRow(passiveIconUrl, 'P', champ.passive.name, '—', '—');
+    const passiveRow = abilityRow(passiveIconUrl, 'P', champ.passive.name, '—', '—', champ.passive.description);
 
     const spellRows = champ.spells.map(s => {
       const iconUrl = `https://ddragon.leagueoflegends.com/cdn/${window.ddragonVersion}/img/spell/${s.icon}`;
-      return abilityRow(iconUrl, s.key, s.name, formatCooldown(s.cooldown), formatCost(s.cost, s.costType));
+      return abilityRow(iconUrl, s.key, s.name, formatCooldown(s.cooldown), formatCost(s.cost, s.costType), s.description);
     }).join('');
 
     // In 2v2 there are two cards, so label each with its champion
