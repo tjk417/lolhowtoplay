@@ -348,3 +348,10 @@ button.submit:disabled { opacity: 0.5; cursor: default; }
   border-radius: 4px;
   display: block;
 }
+.row-champ {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  margin-left: 22px;
+}

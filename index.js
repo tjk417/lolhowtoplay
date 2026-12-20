@@ -94,7 +94,7 @@ async function getChampionAbilities(name) {
 
 // Bump this whenever the prompt's output format changes, so old cached
 // answers (written in the old format) are not served with the new layout.
-const PROMPT_VERSION = 'v3';
+const PROMPT_VERSION = 'v4';
 
 function cacheKey(champions) {
   return PROMPT_VERSION + ':' + champions.map(c => c.toLowerCase().trim()).sort().join('|');
@@ -117,26 +117,32 @@ function formatCostForPrompt(cost, costType) {
   return type ? `${formatValues(cost)} ${type}` : formatValues(cost);
 }
 
-// Gemini's answer starts with a line like "MAIN_ABILITY: Cho'Gath W".
-// Pull that line out, look the ability up in the real Data Dragon data,
-// and return the remaining markdown plus the ability's details.
-function extractMainAbility(text, enemyAbilities) {
-  const match = text.match(/^\s*MAIN_ABILITY:\s*(.+?)\s+(P|Q|W|E|R)\s*$/mi);
-  const cleaned = text.replace(/^\s*MAIN_ABILITY:.*(\r?\n)?/mi, '').trim();
-  if (!match) return { text: cleaned, mainAbility: null };
-
+// Gemini's answer starts with one line per enemy, like "MAIN_ABILITY: Cho'Gath W"
+// (one line in a 1v1, two in a 2v2). Pull those lines out, look each ability up
+// in the real Data Dragon data, and return the remaining markdown plus the abilities.
+function extractMainAbilities(text, enemyAbilities) {
   const enemies = enemyAbilities.filter(Boolean);
-  const champ = enemies.find(c => normalizeName(c.name) === normalizeName(match[1]))
-    || (enemies.length === 1 ? enemies[0] : null);
-  if (!champ) return { text: cleaned, mainAbility: null };
+  const lineRegex = /^\s*MAIN_ABILITY:\s*(.+?)\s+(P|Q|W|E|R)\s*$/gmi;
+  const found = [];
 
-  const key = match[2].toUpperCase();
-  const ability = key === 'P'
-    ? { key: 'P', isPassive: true, ...champ.passive }
-    : champ.spells.find(s => s.key === key);
-  if (!ability) return { text: cleaned, mainAbility: null };
+  for (const match of text.matchAll(lineRegex)) {
+    const champ = enemies.find(c => normalizeName(c.name) === normalizeName(match[1]))
+      || (enemies.length === 1 ? enemies[0] : null);
+    if (!champ || found.some(f => f.champion === champ.name)) continue; // unknown or duplicate
 
-  return { text: cleaned, mainAbility: { champion: champ.name, ...ability } };
+    const key = match[2].toUpperCase();
+    const ability = key === 'P'
+      ? { key: 'P', isPassive: true, ...champ.passive }
+      : champ.spells.find(sp => sp.key === key);
+    if (ability) found.push({ champion: champ.name, ...ability });
+  }
+
+  // Show them in the same order as the enemies were entered
+  found.sort((x, y) =>
+    enemies.findIndex(c => c.name === x.champion) - enemies.findIndex(c => c.name === y.champion));
+
+  const cleaned = text.replace(/^\s*MAIN_ABILITY:.*(\r?\n)?/gmi, '').trim();
+  return { text: cleaned, mainAbilities: found };
 }
 
 function sleep(ms) {
@@ -219,8 +225,8 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
   try {
     const cached = await pool.query('SELECT result FROM matchup_cache WHERE key = $1', [key]);
     if (cached.rows.length > 0) {
-      const { text, mainAbility } = extractMainAbility(cached.rows[0].result, enemyAbilities);
-      return res.json({ result: text, mainAbility, champions: allAbilities, cached: true });
+      const { text, mainAbilities } = extractMainAbilities(cached.rows[0].result, enemyAbilities);
+      return res.json({ result: text, mainAbilities, champions: allAbilities, cached: true });
     }
   } catch (err) {
     console.log('Cache lookup skipped (database unavailable).');
@@ -244,21 +250,32 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
     ? `${champions[0]} vs ${champions[1]}`
     : `${champions[0]} & ${champions[1]} vs ${champions[2]} & ${champions[3]}`;
 
+  const isDuo = champions.length === 4;
+  const mainAbilityInstructions = isDuo
+    ? `The first two lines must name the main trading ability of EACH enemy champion, one per line, in this exact form:
+  MAIN_ABILITY: ${champions[2]} <key>
+  MAIN_ABILITY: ${champions[3]} <key>
+  - For each one, pick the ability that champion is most likely to use to initiate or win trades against my side.`
+    : `The very first line must be exactly: MAIN_ABILITY: ${champions[1]} <key>
+  - Pick the ability the enemy is most likely to use to initiate or win trades against me.`;
+
+  const whyInstructions = isDuo
+    ? `The first bullet point must start with bold "**Why they win trades:**" and explain in one or two short sentences how those two abilities threaten my side, ideally how they combine. Do not repeat their cooldown or cost numbers, because they are shown separately.`
+    : `The first bullet point must start with bold "**Why it wins trades:**" and explain in one or two short sentences what that ability does to me in lane. Do not repeat its cooldown or cost numbers, because they are shown separately.`;
+
   const prompt = `Here is real ability data for the champions in this matchup, labeled by who is on my side versus the enemy's side:
 
 ${abilitiesText}
 
 For the ${matchupLabel} matchup, using only the ability information provided above (not assumptions), respond in exactly this format.
 
-  The very first line must be exactly: MAIN_ABILITY: <enemy champion name> <key>
-  - <enemy champion name> is the enemy-side champion whose ability they are most likely to use to initiate or win trades against me (in a 2v2 this can be either the Enemy or the Enemy's Partner).
+  ${mainAbilityInstructions}
   - <key> is one of P, Q, W, E, R, where P means the passive.
-  - Example: MAIN_ABILITY: Darius Q
-  - Put nothing else on that line and do not use markdown on it.
+  - Put nothing else on those lines and do not use markdown on them.
 
-  After that line, add a blank line, then exactly three markdown bullet points.
+  After that, add a blank line, then exactly three markdown bullet points.
 
-  The first bullet point must start with bold "**Why it wins trades:**" and explain in one or two short sentences what that ability does to me in lane. Do not repeat its cooldown or cost numbers, because they are shown separately.
+  ${whyInstructions}
 
   The second bullet point should detail the main idea on how I should play the matchup, from my perspective as the "You" side. Start this point with bold "**General Idea:**"
 
@@ -285,8 +302,8 @@ For the ${matchupLabel} matchup, using only the ability information provided abo
     } catch (err) {
       console.log('Cache write skipped (database unavailable).');
     }
-    const { text, mainAbility } = extractMainAbility(raw, enemyAbilities);
-    res.json({ result: text, mainAbility, champions: allAbilities, cached: false });
+    const { text, mainAbilities } = extractMainAbilities(raw, enemyAbilities);
+    res.json({ result: text, mainAbilities, champions: allAbilities, cached: false });
   } catch (err) {
     console.error(err);
     res.status(502).json({ error: 'Gemini request failed. Try again shortly.' });
