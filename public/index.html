@@ -382,9 +382,12 @@ function formatValues(values) {
   return allSame ? String(values[0]) : values.join(' / ');
 }
 
+// The first number is the rank-1 cooldown (what matters early in lane), so it's bolded:
+// [11, 10.5, 10] → "<strong>11</strong> / 10.5 / 10"      [6, 6, 6] → "<strong>6</strong>"
 function formatCooldown(cooldown) {
   if (!cooldown || cooldown.every(v => v === 0)) return '—';
-  return formatValues(cooldown);
+  const [first, ...rest] = formatValues(cooldown).split(' / ');
+  return [`<strong>${first}</strong>`, ...rest].join(' / ');
 }
 
 function formatCost(cost, costType) {
