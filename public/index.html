@@ -182,31 +182,48 @@
     font-size: 15px;
     margin-bottom: 10px;
   }
-  .ability-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+  .ability-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15px;
   }
-  .ability-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
+  .ability-table th {
+    text-align: left;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0 8px 8px;
+    border-bottom: 1px solid var(--border);
   }
+  .ability-table td {
+    padding: 8px;
+    border-bottom: 1px solid #ececef;
+    vertical-align: middle;
+  }
+  .ability-table tr:last-child td { border-bottom: none; }
+  .ability-table .icon-cell { width: 48px; padding-left: 0; }
   .ability-icon {
     width: 32px;
     height: 32px;
     border-radius: 6px;
-    flex-shrink: 0;
+    display: block;
   }
-  .ability-name {
-    font-weight: 500;
-    font-size: 16px;
-    color: var(--muted);
+  .ability-key {
+    display: inline-block;
+    min-width: 18px;
+    font-weight: 700;
+    color: var(--accent);
   }
-  .ability-subtext {
-    font-size: 20px;
-    font-weight: 600;
-    color: var(--text);
+  .ability-name { font-weight: 600; }
+  .ability-table .num { font-variant-numeric: tabular-nums; }
+  .ability-table .muted { color: var(--muted); white-space: nowrap; }
+  @media (max-width: 520px) {
+    .ability-table { font-size: 13px; }
+    .ability-table th, .ability-table td { padding-left: 4px; padding-right: 4px; }
+    .ability-table .icon-cell { width: 36px; }
+    .ability-icon { width: 28px; height: 28px; }
   }
 
   .feedback-divider {
@@ -559,14 +576,34 @@ function showGeminiBubble(text, isError, isLoading) {
   bubble.innerHTML = isError || isLoading ? escapeHtml(text) : marked.parse(text);
 }
 
-function abilityRow(iconUrl, name, subtext) {
-  return `<div class="ability-row">
-    <img src="${iconUrl}" class="ability-icon">
-    <div>
-      <div class="ability-name">${name}</div>
-      ${subtext ? `<div class="ability-subtext">${subtext}</div>` : ''}
-    </div>
-  </div>`;
+// [8, 8, 8, 8, 8] → "8"     [22, 19.5, 17] → "22 / 19.5 / 17"
+function formatValues(values) {
+  if (!values || values.length === 0) return '—';
+  const allSame = values.every(v => v === values[0]);
+  return allSame ? String(values[0]) : values.join(' / ');
+}
+
+function formatCooldown(cooldown) {
+  if (!cooldown || cooldown.every(v => v === 0)) return '—';
+  return formatValues(cooldown);
+}
+
+function formatCost(cost, costType) {
+  if (!cost || cost.every(v => v === 0)) return 'No cost';
+  // Data Dragon sometimes sends placeholders like " {{ abilityresourcename }}"
+  const type = (costType || '').replace(/\{\{.*?\}\}/g, '').replace(/no cost/i, '').trim();
+  return type ? `${formatValues(cost)} ${type}` : formatValues(cost);
+}
+
+function abilityRow(iconUrl, key, name, cooldown, cost) {
+  const costClass = cost === 'No cost' || cost === '—' ? 'num muted' : 'num';
+  const cdClass = cooldown === '—' ? 'num muted' : 'num';
+  return `<tr>
+    <td class="icon-cell"><img src="${iconUrl}" class="ability-icon" alt=""></td>
+    <td><span class="ability-key">${key}</span> <span class="ability-name">${name}</span></td>
+    <td class="${cdClass}">${cooldown}</td>
+    <td class="${costClass}">${cost}</td>
+  </tr>`;
 }
 
 function showAbilities(enemyAbilities) {
@@ -582,21 +619,30 @@ function showAbilities(enemyAbilities) {
     ? `${names[0]}'s Abilities`
     : `${names.join(' & ')}'s Abilities`;
   header.innerHTML = `<h2 class="abilities-heading">${headingText}</h2>`;
-  container.innerHTML = enemyAbilities.filter(Boolean).map(champ => {
+  const champs = enemyAbilities.filter(Boolean);
+  container.innerHTML = champs.map(champ => {
     const passiveIconUrl = `https://ddragon.leagueoflegends.com/cdn/${window.ddragonVersion}/img/passive/${champ.passive.icon}`;
-    const passiveRow = abilityRow(passiveIconUrl, `Passive — ${champ.passive.name}`, null);
+    const passiveRow = abilityRow(passiveIconUrl, 'P', champ.passive.name, '—', '—');
 
     const spellRows = champ.spells.map(s => {
       const iconUrl = `https://ddragon.leagueoflegends.com/cdn/${window.ddragonVersion}/img/spell/${s.icon}`;
-      const subtext = `CD ${s.cooldown.join('/')}s · Cost ${s.cost.join('/')} ${s.costType}`;
-      return abilityRow(iconUrl, `${s.key} — ${s.name}`, subtext);
+      return abilityRow(iconUrl, s.key, s.name, formatCooldown(s.cooldown), formatCost(s.cost, s.costType));
     }).join('');
 
+    // In 2v2 there are two cards, so label each with its champion
+    const title = champs.length > 1 ? `<div class="abilities-title">${champ.name}</div>` : '';
+
     return `<div class="abilities-card">
-      <div class="ability-list">
-        ${passiveRow}
-        ${spellRows}
-      </div>
+      ${title}
+      <table class="ability-table">
+        <thead>
+          <tr><th></th><th>Ability</th><th>Cooldown (s)</th><th>Cost</th></tr>
+        </thead>
+        <tbody>
+          ${passiveRow}
+          ${spellRows}
+        </tbody>
+      </table>
     </div>`;
   }).join('');
 }
