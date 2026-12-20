@@ -225,7 +225,7 @@ document.querySelectorAll('.positions button').forEach(btn => {
 
     const saved = resultsByPos[currentPos];
     if (saved) {
-      showGeminiBubble(saved.geminiText, saved.isError, false, saved.mainAbility);
+      showGeminiBubble(saved.geminiText, saved.isError, false, saved.mainAbility, saved.matchupChampions);
       showAbilities(saved.enemyAbilities || null);
     } else {
       document.getElementById('result').classList.remove('open');
@@ -276,8 +276,9 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
     } else {
       resultsByPos[posAtSubmit].geminiText = data.result;
       resultsByPos[posAtSubmit].mainAbility = data.mainAbility || null;
+      resultsByPos[posAtSubmit].matchupChampions = data.champions || [];
       resultsByPos[posAtSubmit].isError = false;
-      if (posAtSubmit === currentPos) showGeminiBubble(data.result, false, false, data.mainAbility);
+      if (posAtSubmit === currentPos) showGeminiBubble(data.result, false, false, data.mainAbility, data.champions);
     }
   } catch (err) {
     if (!resultsByPos[posAtSubmit]) resultsByPos[posAtSubmit] = {};
@@ -287,7 +288,7 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
   }
 });
 
-function showGeminiBubble(text, isError, isLoading, mainAbility) {
+function showGeminiBubble(text, isError, isLoading, mainAbility, matchupChampions) {
   const el = document.getElementById('result');
   el.classList.add('open');
   const bubble = document.getElementById('gemini-bubble');
@@ -298,7 +299,48 @@ function showGeminiBubble(text, isError, isLoading, mainAbility) {
   }
   // The main trading ability is drawn from real data as a one-row table,
   // then Gemini's explanation follows underneath
-  bubble.innerHTML = (mainAbility ? mainAbilityBlock(mainAbility) : '') + marked.parse(text);
+  const withIcons = renderTags(text, matchupChampions || []);
+  bubble.innerHTML = (mainAbility ? mainAbilityBlock(mainAbility) : '') + marked.parse(withIcons);
+}
+
+function normalizeName(name) {
+  return String(name).toLowerCase().replace(/[^a-z]/g, '');
+}
+
+// Gemini writes tags like [[Riven E]] (an ability) or [[Riven]] (a champion).
+// Swap each tag for an icon + label built from the real champion data.
+// A tag we can't match is shown as plain text.
+function renderTags(text, matchupChampions) {
+  const champs = matchupChampions.filter(Boolean);
+  return text.replace(/\[\[([^\]]+)\]\]/g, (whole, inner) => {
+    const parts = inner.trim().split(/\s+/);
+    const last = parts[parts.length - 1].toUpperCase();
+    const isAbility = parts.length > 1 && ['P', 'Q', 'W', 'E', 'R'].includes(last);
+    const champName = isAbility ? parts.slice(0, -1).join(' ') : parts.join(' ');
+    const champ = champs.find(c => normalizeName(c.name) === normalizeName(champName));
+    if (!champ) return escapeHtml(inner);
+
+    if (!isAbility) return inlineChampion(champ);
+
+    const ability = last === 'P'
+      ? { key: 'P', ...champ.passive, isPassive: true }
+      : champ.spells.find(sp => sp.key === last);
+    if (!ability) return escapeHtml(inner);
+    return inlineAbility(ability);
+  });
+}
+
+function inlineChampion(champ) {
+  return `<span class="inline-chip"><img src="${iconUrl(champ.id)}" class="inline-icon" alt="">${escapeHtml(champ.name)}</span>`;
+}
+
+function inlineAbility(a) {
+  const folder = a.isPassive ? 'passive' : 'spell';
+  const src = `https://ddragon.leagueoflegends.com/cdn/${window.ddragonVersion}/img/${folder}/${a.icon}`;
+  const desc = cleanDescription(a.description);
+  return `<span class="inline-chip"><span class="ability-icon-wrap" tabindex="0"><img src="${src}" class="inline-icon" alt="">` +
+    (desc ? `<span class="ability-tooltip" role="tooltip"><strong>${escapeHtml(a.name)}</strong>${desc}</span>` : '') +
+    `</span><span class="ability-key">${a.key}</span>${escapeHtml(a.name)}</span>`;
 }
 
 function mainAbilityBlock(a) {

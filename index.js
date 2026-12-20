@@ -89,12 +89,12 @@ async function getChampionAbilities(name) {
     icon: s.image.full
   }));
 
-  return { name: champ.name, passive, spells };
+  return { name: champ.name, id: champ.id, passive, spells };
 }
 
 // Bump this whenever the prompt's output format changes, so old cached
 // answers (written in the old format) are not served with the new layout.
-const PROMPT_VERSION = 'v2';
+const PROMPT_VERSION = 'v3';
 
 function cacheKey(champions) {
   return PROMPT_VERSION + ':' + champions.map(c => c.toLowerCase().trim()).sort().join('|');
@@ -220,7 +220,7 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
     const cached = await pool.query('SELECT result FROM matchup_cache WHERE key = $1', [key]);
     if (cached.rows.length > 0) {
       const { text, mainAbility } = extractMainAbility(cached.rows[0].result, enemyAbilities);
-      return res.json({ result: text, mainAbility, cached: true });
+      return res.json({ result: text, mainAbility, champions: allAbilities, cached: true });
     }
   } catch (err) {
     console.log('Cache lookup skipped (database unavailable).');
@@ -266,14 +266,16 @@ For the ${matchupLabel} matchup, using only the ability information provided abo
 
   Place the second and third bullet points close together without a blank line between them, but keep a blank line after the first bullet point to separate it from the rest.
 
-  Use markdown bold (**text**) to highlight key terms or ability names within each point.
+  Whenever you mention any champion's ability (mine or the enemy's), write it as a tag in double square brackets: [[<champion name> <key>]], for example [[Riven E]] or [[Darius P]] for a passive. Do not write the ability's name next to the tag and do not put ** around the tag; the tag is automatically shown as the key, icon and name.
+
+  Use markdown bold (**text**) to highlight other key terms within each point.
 
   After the three bullet points, add a blank line, then these two lines, each as their own separate line with a blank line between them:
 
   **Stronger Level 1:** [answer]
   **Upper hand overall:** [answer]
 
-  Keep both of these answers short — a champion name or a brief phrase, not a full sentence.`;
+  Keep both of these answers short — a champion name or a brief phrase, not a full sentence. When the answer is a champion, write it as a tag: [[<champion name>]], for example [[Riven]].`;
 
   try {
     const raw = await callGeminiWithRetry(prompt);
@@ -284,7 +286,7 @@ For the ${matchupLabel} matchup, using only the ability information provided abo
       console.log('Cache write skipped (database unavailable).');
     }
     const { text, mainAbility } = extractMainAbility(raw, enemyAbilities);
-    res.json({ result: text, mainAbility, cached: false });
+    res.json({ result: text, mainAbility, champions: allAbilities, cached: false });
   } catch (err) {
     console.error(err);
     res.status(502).json({ error: 'Gemini request failed. Try again shortly.' });

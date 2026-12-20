@@ -331,3 +331,20 @@ button.submit:disabled { opacity: 0.5; cursor: default; }
   letter-spacing: 0.04em;
   margin-bottom: 6px;
 }
+
+/* Ability / champion icons inside the Matchup Guide text */
+.inline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.inline-chip .ability-key { min-width: 0; }
+.inline-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  display: block;
+}
