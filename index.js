@@ -92,8 +92,51 @@ async function getChampionAbilities(name) {
   return { name: champ.name, passive, spells };
 }
 
+// Bump this whenever the prompt's output format changes, so old cached
+// answers (written in the old format) are not served with the new layout.
+const PROMPT_VERSION = 'v2';
+
 function cacheKey(champions) {
-  return champions.map(c => c.toLowerCase().trim()).sort().join('|');
+  return PROMPT_VERSION + ':' + champions.map(c => c.toLowerCase().trim()).sort().join('|');
+}
+
+function normalizeName(name) {
+  return String(name).toLowerCase().replace(/[^a-z]/g, '');
+}
+
+// [8, 8, 8] → "8"      [11, 10.5, 10] → "11/10.5/10"
+function formatValues(values) {
+  if (!values || values.length === 0) return 'none';
+  return values.every(v => v === values[0]) ? String(values[0]) : values.join('/');
+}
+
+// Cleans Data Dragon's cost text, e.g. " {{ abilityresourcename }}" or "No Cost"
+function formatCostForPrompt(cost, costType) {
+  if (!cost || cost.every(v => v === 0)) return 'no cost';
+  const type = (costType || '').replace(/\{\{.*?\}\}/g, '').replace(/no cost/i, '').trim();
+  return type ? `${formatValues(cost)} ${type}` : formatValues(cost);
+}
+
+// Gemini's answer starts with a line like "MAIN_ABILITY: Cho'Gath W".
+// Pull that line out, look the ability up in the real Data Dragon data,
+// and return the remaining markdown plus the ability's details.
+function extractMainAbility(text, enemyAbilities) {
+  const match = text.match(/^\s*MAIN_ABILITY:\s*(.+?)\s+(P|Q|W|E|R)\s*$/mi);
+  const cleaned = text.replace(/^\s*MAIN_ABILITY:.*(\r?\n)?/mi, '').trim();
+  if (!match) return { text: cleaned, mainAbility: null };
+
+  const enemies = enemyAbilities.filter(Boolean);
+  const champ = enemies.find(c => normalizeName(c.name) === normalizeName(match[1]))
+    || (enemies.length === 1 ? enemies[0] : null);
+  if (!champ) return { text: cleaned, mainAbility: null };
+
+  const key = match[2].toUpperCase();
+  const ability = key === 'P'
+    ? { key: 'P', isPassive: true, ...champ.passive }
+    : champ.spells.find(s => s.key === key);
+  if (!ability) return { text: cleaned, mainAbility: null };
+
+  return { text: cleaned, mainAbility: { champion: champ.name, ...ability } };
 }
 
 function sleep(ms) {
@@ -156,7 +199,32 @@ app.post('/api/abilities', async (req, res) => {
 app.post('/api/matchup', matchupLimiter, async (req, res) => {
   const { champions } = req.body;
 
+  // Validate first, before using `champions` for anything
+  if (!Array.isArray(champions) || ![2, 4].includes(champions.length)) {
+    return res.status(400).json({ error: 'Provide 2 champion names (1v1) or 4 (2v2).' });
+  }
+
+  const summaries = await Promise.all(champions.map(getChampionSummary));
+  const missing = champions.filter((_, i) => !summaries[i]);
+  if (missing.length > 0) {
+    return res.status(400).json({ error: `Champion(s) not found: ${missing.join(', ')}` });
+  }
+
   const allAbilities = await Promise.all(champions.map(getChampionAbilities));
+  const enemyAbilities = champions.length === 2
+    ? [allAbilities[1]]
+    : [allAbilities[2], allAbilities[3]];
+
+  const key = cacheKey(champions);
+  try {
+    const cached = await pool.query('SELECT result FROM matchup_cache WHERE key = $1', [key]);
+    if (cached.rows.length > 0) {
+      const { text, mainAbility } = extractMainAbility(cached.rows[0].result, enemyAbilities);
+      return res.json({ result: text, mainAbility, cached: true });
+    }
+  } catch (err) {
+    console.log('Cache lookup skipped (database unavailable).');
+  }
 
   const roleLabels = champions.length === 2
     ? ['You', 'Enemy']
@@ -166,29 +234,11 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
     .map((champ, i) => ({ champ, role: roleLabels[i] }))
     .filter(entry => entry.champ)
     .map(({ champ, role }) => {
-      const spellLines = champ.spells.map(s => `${s.key} (${s.name}): ${s.description} [Cooldown: ${s.cooldown.join('/')}s, Cost: ${s.cost.join('/')} ${s.costType}]`).join('\n');
-      return `${role} — ${champ.name}:\n${spellLines}`;
+      const spellLines = champ.spells.map(s =>
+        `${s.key} (${s.name}): ${s.description} [Cooldown: ${formatValues(s.cooldown)}s, Cost: ${formatCostForPrompt(s.cost, s.costType)}]`
+      ).join('\n');
+      return `${role} — ${champ.name}:\nP (${champ.passive.name}): ${champ.passive.description}\n${spellLines}`;
     }).join('\n\n');
-
-  if (!champions || !Array.isArray(champions) || champions.length < 2) {
-    return res.status(400).json({ error: 'Provide an array of at least 2 champion names.' });
-  }
-
-  const summaries = await Promise.all(champions.map(getChampionSummary));
-  const missing = champions.filter((_, i) => !summaries[i]);
-  if (missing.length > 0) {
-    return res.status(400).json({ error: `Champion(s) not found: ${missing.join(', ')}` });
-  }
-
-  const key = cacheKey(champions);
-  try {
-    const cached = await pool.query('SELECT result FROM matchup_cache WHERE key = $1', [key]);
-    if (cached.rows.length > 0) {
-      return res.json({ result: cached.rows[0].result, cached: true });
-    }
-  } catch (err) {
-    console.log('Cache lookup skipped (database unavailable).');
-  }
 
   const matchupLabel = champions.length === 2
     ? `${champions[0]} vs ${champions[1]}`
@@ -198,9 +248,17 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
 
 ${abilitiesText}
 
-For the ${matchupLabel} matchup, using only the ability information provided above (not assumptions), provide a quick response in markdown format with exactly three bullet points, followed by two labeled lines.
+For the ${matchupLabel} matchup, using only the ability information provided above (not assumptions), respond in exactly this format.
 
-  The first bullet point must identify the enemy's main trading ability — the single ability they are most likely to use to initiate or win trades against me. Include the ability's key and name, and its exact cooldown and cost values. Start this point with bold "**Enemy's main trading ability:**"
+  The very first line must be exactly: MAIN_ABILITY: <enemy champion name> <key>
+  - <enemy champion name> is the enemy-side champion whose ability they are most likely to use to initiate or win trades against me (in a 2v2 this can be either the Enemy or the Enemy's Partner).
+  - <key> is one of P, Q, W, E, R, where P means the passive.
+  - Example: MAIN_ABILITY: Darius Q
+  - Put nothing else on that line and do not use markdown on it.
+
+  After that line, add a blank line, then exactly three markdown bullet points.
+
+  The first bullet point must start with bold "**Why it wins trades:**" and explain in one or two short sentences what that ability does to me in lane. Do not repeat its cooldown or cost numbers, because they are shown separately.
 
   The second bullet point should detail the main idea on how I should play the matchup, from my perspective as the "You" side. Start this point with bold "**General Idea:**"
 
@@ -208,7 +266,7 @@ For the ${matchupLabel} matchup, using only the ability information provided abo
 
   Place the second and third bullet points close together without a blank line between them, but keep a blank line after the first bullet point to separate it from the rest.
 
-  Use markdown bold (**text**) to highlight key terms or ability names or ability's cooldown and cost values within each point.
+  Use markdown bold (**text**) to highlight key terms or ability names within each point.
 
   After the three bullet points, add a blank line, then these two lines, each as their own separate line with a blank line between them:
 
@@ -218,13 +276,15 @@ For the ${matchupLabel} matchup, using only the ability information provided abo
   Keep both of these answers short — a champion name or a brief phrase, not a full sentence.`;
 
   try {
-    const text = await callGeminiWithRetry(prompt);
+    const raw = await callGeminiWithRetry(prompt);
     try {
-      await pool.query('INSERT INTO matchup_cache (key, result) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [key, text]);
+      // Store Gemini's raw answer (including the MAIN_ABILITY line) so it can be re-parsed later
+      await pool.query('INSERT INTO matchup_cache (key, result) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [key, raw]);
     } catch (err) {
       console.log('Cache write skipped (database unavailable).');
     }
-    res.json({ result: text, cached: false });
+    const { text, mainAbility } = extractMainAbility(raw, enemyAbilities);
+    res.json({ result: text, mainAbility, cached: false });
   } catch (err) {
     console.error(err);
     res.status(502).json({ error: 'Gemini request failed. Try again shortly.' });

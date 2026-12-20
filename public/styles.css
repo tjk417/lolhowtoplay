@@ -313,3 +313,21 @@ button.submit:disabled { opacity: 0.5; cursor: default; }
 }
 .ability-icon-wrap:hover .ability-tooltip,
 .ability-icon-wrap:focus .ability-tooltip { display: block; }
+
+/* Main trading ability, shown at the top of the Matchup Guide */
+.main-ability {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  padding: 10px 12px 4px;
+  margin-bottom: 12px;
+  background: #ffffff;
+}
+.main-ability-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}

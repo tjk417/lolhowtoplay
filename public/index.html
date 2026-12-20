@@ -225,7 +225,7 @@ document.querySelectorAll('.positions button').forEach(btn => {
 
     const saved = resultsByPos[currentPos];
     if (saved) {
-      showGeminiBubble(saved.geminiText, saved.isError, false);
+      showGeminiBubble(saved.geminiText, saved.isError, false, saved.mainAbility);
       showAbilities(saved.enemyAbilities || null);
     } else {
       document.getElementById('result').classList.remove('open');
@@ -275,8 +275,9 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
       if (posAtSubmit === currentPos) showGeminiBubble(resultsByPos[posAtSubmit].geminiText, true);
     } else {
       resultsByPos[posAtSubmit].geminiText = data.result;
+      resultsByPos[posAtSubmit].mainAbility = data.mainAbility || null;
       resultsByPos[posAtSubmit].isError = false;
-      if (posAtSubmit === currentPos) showGeminiBubble(data.result, false);
+      if (posAtSubmit === currentPos) showGeminiBubble(data.result, false, false, data.mainAbility);
     }
   } catch (err) {
     if (!resultsByPos[posAtSubmit]) resultsByPos[posAtSubmit] = {};
@@ -286,12 +287,36 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
   }
 });
 
-function showGeminiBubble(text, isError, isLoading) {
+function showGeminiBubble(text, isError, isLoading, mainAbility) {
   const el = document.getElementById('result');
   el.classList.add('open');
   const bubble = document.getElementById('gemini-bubble');
   bubble.className = 'gemini-bubble' + (isError ? ' error' : '') + (isLoading ? ' loading' : '');
-  bubble.innerHTML = isError || isLoading ? escapeHtml(text) : marked.parse(text);
+  if (isError || isLoading) {
+    bubble.innerHTML = escapeHtml(text);
+    return;
+  }
+  // The main trading ability is drawn from real data as a one-row table,
+  // then Gemini's explanation follows underneath
+  bubble.innerHTML = (mainAbility ? mainAbilityBlock(mainAbility) : '') + marked.parse(text);
+}
+
+function mainAbilityBlock(a) {
+  const folder = a.isPassive ? 'passive' : 'spell';
+  const iconUrl = `https://ddragon.leagueoflegends.com/cdn/${window.ddragonVersion}/img/${folder}/${a.icon}`;
+  const cooldown = a.isPassive ? '—' : formatCooldown(a.cooldown);
+  const cost = a.isPassive ? '—' : formatCost(a.cost, a.costType);
+  return `<div class="main-ability">
+    <div class="main-ability-label">Enemy's main trading ability · ${escapeHtml(a.champion)}</div>
+    <table class="ability-table">
+      <thead>
+        <tr><th></th><th>Ability</th><th>Cooldown (s)</th><th>Cost</th></tr>
+      </thead>
+      <tbody>
+        ${abilityRow(iconUrl, a.key, escapeHtml(a.name), cooldown, cost, a.description)}
+      </tbody>
+    </table>
+  </div>`;
 }
 
 // [8, 8, 8, 8, 8] → "8"     [22, 19.5, 17] → "22 / 19.5 / 17"
