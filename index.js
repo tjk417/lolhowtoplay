@@ -2,7 +2,7 @@ const express = require('express');
 require('dotenv').config();
 const { Pool } = require('pg');
 const { GoogleGenAI } = require('@google/genai');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 
 const app = express();
 const PORT = 3000;
@@ -96,8 +96,10 @@ async function getChampionAbilities(name) {
 // answers (written in the old format) are not served with the new layout.
 const PROMPT_VERSION = 'v5';
 
-function cacheKey(champions) {
-  return PROMPT_VERSION + ':' + champions.map(c => c.toLowerCase().trim()).sort().join('|');
+function cacheKey(champions, isJungle) {
+  // Jungle advice differs from lane advice for the same two champions, so keep them apart
+  const mode = isJungle ? 'jungle:' : '';
+  return PROMPT_VERSION + ':' + mode + champions.map(c => c.toLowerCase().trim()).sort().join('|');
 }
 
 function normalizeName(name) {
@@ -217,12 +219,15 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
     return res.status(400).json({ error: `Champion(s) not found: ${missing.join(', ')}` });
   }
 
+  // Jungle is a 1v1 like Top/Mid, but the advice is about jungle fights, not laning
+  const isJungle = req.body.position === 'jungle' && champions.length === 2;
+
   const allAbilities = await Promise.all(champions.map(getChampionAbilities));
   const enemyAbilities = champions.length === 2
     ? [allAbilities[1]]
     : [allAbilities[2], allAbilities[3]];
 
-  const key = cacheKey(champions);
+  const key = cacheKey(champions, isJungle);
   try {
     const cached = await pool.query('SELECT result FROM matchup_cache WHERE key = $1', [key]);
     if (cached.rows.length > 0) {
@@ -258,7 +263,11 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
   PUNISH: ${champions[3]} <key>
   - For each one, pick the ability that, once that champion has used it, leaves them least able to fight back or escape, so that is the best moment for my side to trade or all-in.`
     : `The very first line must be exactly: PUNISH: ${champions[1]} <key>
-  - Pick the enemy ability that, once they have used it, leaves them least able to fight back or escape, so that is the best moment for me to trade or all-in.`;
+  - Pick the enemy ability that, once they have used it, leaves them least able to fight back or escape, so that is the best moment for me to ${isJungle ? 'fight them' : 'trade or all-in'}.`;
+
+  const jungleContext = isJungle
+    ? `\nWe are both junglers, so this is not a lane matchup. Focus on early jungle fights: invades, scuttle crab contests, 1v1 skirmishes, and which of us should play aggressively or avoid the other in the early game. Do not talk about laning or trading in lane.\n`
+    : '';
 
   const whyInstructions = isDuo
     ? `The first bullet point must start with bold "**When to go in:**" and explain in one or two short sentences what my side should watch for and what to do once those abilities are on cooldown. Do not repeat their cooldown or cost numbers, because they are shown separately.`
@@ -267,7 +276,7 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
   const prompt = `Here is real ability data for the champions in this matchup, labeled by who is on my side versus the enemy's side:
 
 ${abilitiesText}
-
+${jungleContext}
 For the ${matchupLabel} matchup, using only the ability information provided above (not assumptions), respond in exactly this format.
 
   ${punishInstructions}
