@@ -225,7 +225,7 @@ document.querySelectorAll('.positions button').forEach(btn => {
 
     const saved = resultsByPos[currentPos];
     if (saved) {
-      showGeminiBubble(saved.geminiText, saved.isError, false, saved.mainAbilities, saved.matchupChampions);
+      showGeminiBubble(saved.geminiText, saved.isError, false, saved.punishAbilities, saved.matchupChampions);
       showAbilities(saved.enemyAbilities || null);
     } else {
       document.getElementById('result').classList.remove('open');
@@ -275,10 +275,10 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
       if (posAtSubmit === currentPos) showGeminiBubble(resultsByPos[posAtSubmit].geminiText, true);
     } else {
       resultsByPos[posAtSubmit].geminiText = data.result;
-      resultsByPos[posAtSubmit].mainAbilities = data.mainAbilities || [];
+      resultsByPos[posAtSubmit].punishAbilities = data.punishAbilities || [];
       resultsByPos[posAtSubmit].matchupChampions = data.champions || [];
       resultsByPos[posAtSubmit].isError = false;
-      if (posAtSubmit === currentPos) showGeminiBubble(data.result, false, false, data.mainAbilities, data.champions);
+      if (posAtSubmit === currentPos) showGeminiBubble(data.result, false, false, data.punishAbilities, data.champions);
     }
   } catch (err) {
     if (!resultsByPos[posAtSubmit]) resultsByPos[posAtSubmit] = {};
@@ -288,7 +288,7 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
   }
 });
 
-function showGeminiBubble(text, isError, isLoading, mainAbilities, matchupChampions) {
+function showGeminiBubble(text, isError, isLoading, punishAbilities, matchupChampions) {
   const el = document.getElementById('result');
   el.classList.add('open');
   const bubble = document.getElementById('gemini-bubble');
@@ -297,10 +297,10 @@ function showGeminiBubble(text, isError, isLoading, mainAbilities, matchupChampi
     bubble.innerHTML = escapeHtml(text);
     return;
   }
-  // The enemy's main trading abilities (1 in Top/Mid, 2 in Bot/Support) are drawn
+  // The enemy cooldowns to punish (1 in Top/Mid, 2 in Bot/Support) are drawn
   // from real data as a table, then Gemini's explanation follows underneath
   const withIcons = renderTags(text, matchupChampions || []);
-  bubble.innerHTML = mainAbilityBlock(mainAbilities || []) + marked.parse(withIcons);
+  bubble.innerHTML = punishBlock(punishAbilities || []) + marked.parse(withIcons);
 }
 
 function normalizeName(name) {
@@ -343,7 +343,7 @@ function inlineAbility(a) {
     `</span><span class="ability-key">${a.key}</span>${escapeHtml(a.name)}</span>`;
 }
 
-function mainAbilityBlock(abilities) {
+function punishBlock(abilities) {
   if (abilities.length === 0) return '';
   const isDuo = abilities.length > 1;
 
@@ -360,11 +360,11 @@ function mainAbilityBlock(abilities) {
   }).join('');
 
   const label = isDuo
-    ? "Enemies' main trading abilities"
-    : `Enemy's main trading ability · ${escapeHtml(abilities[0].champion)}`;
+    ? 'Punish these cooldowns'
+    : `Punish this cooldown · ${escapeHtml(abilities[0].champion)}`;
 
-  return `<div class="main-ability">
-    <div class="main-ability-label">${label}</div>
+  return `<div class="punish-box">
+    <div class="punish-label">${label}</div>
     <table class="ability-table">
       <thead>
         <tr><th></th><th>Ability</th><th>Cooldown (s)</th><th>Cost</th></tr>

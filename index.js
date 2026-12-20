@@ -94,7 +94,7 @@ async function getChampionAbilities(name) {
 
 // Bump this whenever the prompt's output format changes, so old cached
 // answers (written in the old format) are not served with the new layout.
-const PROMPT_VERSION = 'v4';
+const PROMPT_VERSION = 'v5';
 
 function cacheKey(champions) {
   return PROMPT_VERSION + ':' + champions.map(c => c.toLowerCase().trim()).sort().join('|');
@@ -117,12 +117,13 @@ function formatCostForPrompt(cost, costType) {
   return type ? `${formatValues(cost)} ${type}` : formatValues(cost);
 }
 
-// Gemini's answer starts with one line per enemy, like "MAIN_ABILITY: Cho'Gath W"
-// (one line in a 1v1, two in a 2v2). Pull those lines out, look each ability up
-// in the real Data Dragon data, and return the remaining markdown plus the abilities.
-function extractMainAbilities(text, enemyAbilities) {
+// Gemini's answer starts with one line per enemy, like "PUNISH: Cho'Gath W", naming the
+// ability whose cooldown you should wait for before going in (one line in a 1v1, two in
+// a 2v2). Pull those lines out, look each ability up in the real Data Dragon data, and
+// return the remaining markdown plus the abilities.
+function extractPunishAbilities(text, enemyAbilities) {
   const enemies = enemyAbilities.filter(Boolean);
-  const lineRegex = /^\s*MAIN_ABILITY:\s*(.+?)\s+(P|Q|W|E|R)\s*$/gmi;
+  const lineRegex = /^\s*PUNISH:\s*(.+?)\s+(P|Q|W|E|R)\s*$/gmi;
   const found = [];
 
   for (const match of text.matchAll(lineRegex)) {
@@ -141,8 +142,8 @@ function extractMainAbilities(text, enemyAbilities) {
   found.sort((x, y) =>
     enemies.findIndex(c => c.name === x.champion) - enemies.findIndex(c => c.name === y.champion));
 
-  const cleaned = text.replace(/^\s*MAIN_ABILITY:.*(\r?\n)?/gmi, '').trim();
-  return { text: cleaned, mainAbilities: found };
+  const cleaned = text.replace(/^\s*PUNISH:.*(\r?\n)?/gmi, '').trim();
+  return { text: cleaned, punishAbilities: found };
 }
 
 function sleep(ms) {
@@ -225,8 +226,8 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
   try {
     const cached = await pool.query('SELECT result FROM matchup_cache WHERE key = $1', [key]);
     if (cached.rows.length > 0) {
-      const { text, mainAbilities } = extractMainAbilities(cached.rows[0].result, enemyAbilities);
-      return res.json({ result: text, mainAbilities, champions: allAbilities, cached: true });
+      const { text, punishAbilities } = extractPunishAbilities(cached.rows[0].result, enemyAbilities);
+      return res.json({ result: text, punishAbilities, champions: allAbilities, cached: true });
     }
   } catch (err) {
     console.log('Cache lookup skipped (database unavailable).');
@@ -251,17 +252,17 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
     : `${champions[0]} & ${champions[1]} vs ${champions[2]} & ${champions[3]}`;
 
   const isDuo = champions.length === 4;
-  const mainAbilityInstructions = isDuo
-    ? `The first two lines must name the main trading ability of EACH enemy champion, one per line, in this exact form:
-  MAIN_ABILITY: ${champions[2]} <key>
-  MAIN_ABILITY: ${champions[3]} <key>
-  - For each one, pick the ability that champion is most likely to use to initiate or win trades against my side.`
-    : `The very first line must be exactly: MAIN_ABILITY: ${champions[1]} <key>
-  - Pick the ability the enemy is most likely to use to initiate or win trades against me.`;
+  const punishInstructions = isDuo
+    ? `The first two lines must name, for EACH enemy champion, the ability whose cooldown my side should wait for before going in, one per line, in this exact form:
+  PUNISH: ${champions[2]} <key>
+  PUNISH: ${champions[3]} <key>
+  - For each one, pick the ability that, once that champion has used it, leaves them least able to fight back or escape, so that is the best moment for my side to trade or all-in.`
+    : `The very first line must be exactly: PUNISH: ${champions[1]} <key>
+  - Pick the enemy ability that, once they have used it, leaves them least able to fight back or escape, so that is the best moment for me to trade or all-in.`;
 
   const whyInstructions = isDuo
-    ? `The first bullet point must start with bold "**Why they win trades:**" and explain in one or two short sentences how those two abilities threaten my side, ideally how they combine. Do not repeat their cooldown or cost numbers, because they are shown separately.`
-    : `The first bullet point must start with bold "**Why it wins trades:**" and explain in one or two short sentences what that ability does to me in lane. Do not repeat its cooldown or cost numbers, because they are shown separately.`;
+    ? `The first bullet point must start with bold "**When to go in:**" and explain in one or two short sentences what my side should watch for and what to do once those abilities are on cooldown. Do not repeat their cooldown or cost numbers, because they are shown separately.`
+    : `The first bullet point must start with bold "**When to go in:**" and explain in one or two short sentences what I should watch for and what to do once that ability is on cooldown. Do not repeat its cooldown or cost numbers, because they are shown separately.`;
 
   const prompt = `Here is real ability data for the champions in this matchup, labeled by who is on my side versus the enemy's side:
 
@@ -269,7 +270,7 @@ ${abilitiesText}
 
 For the ${matchupLabel} matchup, using only the ability information provided above (not assumptions), respond in exactly this format.
 
-  ${mainAbilityInstructions}
+  ${punishInstructions}
   - <key> is one of P, Q, W, E, R, where P means the passive.
   - Put nothing else on those lines and do not use markdown on them.
 
@@ -297,13 +298,13 @@ For the ${matchupLabel} matchup, using only the ability information provided abo
   try {
     const raw = await callGeminiWithRetry(prompt);
     try {
-      // Store Gemini's raw answer (including the MAIN_ABILITY line) so it can be re-parsed later
+      // Store Gemini's raw answer (including the PUNISH lines) so it can be re-parsed later
       await pool.query('INSERT INTO matchup_cache (key, result) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [key, raw]);
     } catch (err) {
       console.log('Cache write skipped (database unavailable).');
     }
-    const { text, mainAbilities } = extractMainAbilities(raw, enemyAbilities);
-    res.json({ result: text, mainAbilities, champions: allAbilities, cached: false });
+    const { text, punishAbilities } = extractPunishAbilities(raw, enemyAbilities);
+    res.json({ result: text, punishAbilities, champions: allAbilities, cached: false });
   } catch (err) {
     console.error(err);
     res.status(502).json({ error: 'Gemini request failed. Try again shortly.' });
