@@ -94,12 +94,15 @@ async function getChampionAbilities(name) {
 
 // Bump this whenever the prompt's output format changes, so old cached
 // answers (written in the old format) are not served with the new layout.
-const PROMPT_VERSION = 'v5';
+const PROMPT_VERSION = 'v6'; // was v5
 
 function cacheKey(champions, isJungle) {
-  // Jungle advice differs from lane advice for the same two champions, so keep them apart
   const mode = isJungle ? 'jungle:' : '';
-  return PROMPT_VERSION + ':' + mode + champions.map(c => c.toLowerCase().trim()).sort().join('|');
+  const names = champions.map(c => c.toLowerCase().trim());
+  const half = names.length / 2;
+  const mySide = names.slice(0, half);            // order matters: you, then partner
+  const enemySide = names.slice(half).sort();     // enemy order doesn't matter
+  return `${PROMPT_VERSION}:${mode}${mySide.join('|')}>${enemySide.join('|')}`;
 }
 
 function normalizeName(name) {
@@ -129,8 +132,7 @@ function extractPunishAbilities(text, enemyAbilities) {
   const found = [];
 
   for (const match of text.matchAll(lineRegex)) {
-    const champ = enemies.find(c => normalizeName(c.name) === normalizeName(match[1]))
-      || (enemies.length === 1 ? enemies[0] : null);
+    const champ = enemies.find(c => normalizeName(c.name) === normalizeName(match[1]));
     if (!champ || found.some(f => f.champion === champ.name)) continue; // unknown or duplicate
 
     const key = match[2].toUpperCase();
@@ -239,8 +241,8 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
   }
 
   const roleLabels = champions.length === 2
-    ? ['You', 'Enemy']
-    : ['You', 'Your Partner', 'Enemy', "Enemy's Partner"];
+    ? ['MY CHAMPION', 'ENEMY']
+    : ['MY CHAMPION', 'MY PARTNER', 'ENEMY 1', 'ENEMY 2'];
 
   const abilitiesText = allAbilities
     .map((champ, i) => ({ champ, role: roleLabels[i] }))
@@ -257,6 +259,11 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
     : `${champions[0]} & ${champions[1]} vs ${champions[2]} & ${champions[3]}`;
 
   const isDuo = champions.length === 4;
+
+  const sidesText = isDuo
+  ? `I am playing ${champions[0]} and my partner is playing ${champions[1]}. The enemies are ${champions[2]} and ${champions[3]}.`
+  : `I am playing ${champions[0]}. The enemy is playing ${champions[1]}.`;
+
   const punishInstructions = isDuo
     ? `The first two lines must name, for EACH enemy champion, the ability whose cooldown my side should wait for before going in, one per line, in this exact form:
   PUNISH: ${champions[2]} <key>
@@ -277,6 +284,8 @@ app.post('/api/matchup', matchupLimiter, async (req, res) => {
 
 ${abilitiesText}
 ${jungleContext}
+${sidesText}
+All advice must be for me playing ${champions[0]}. In your answer, "you" always means ${champions[0]}, never an enemy champion.
 For the ${matchupLabel} matchup, using only the ability information provided above (not assumptions), respond in exactly this format.
 
   ${punishInstructions}
@@ -287,8 +296,8 @@ For the ${matchupLabel} matchup, using only the ability information provided abo
 
   ${whyInstructions}
 
-  The second bullet point should detail the main idea on how I should play the matchup, from my perspective as the "You" side. Start this point with bold "**General Idea:**"
-
+  The second bullet point should detail the main idea on how I should play the matchup as ${champions[0]}. Start this point with bold "**General Idea:**"
+  
   The third bullet point should cover one secondary or contextual factor that is crucial for the lane.
 
   Place the second and third bullet points close together without a blank line between them, but keep a blank line after the first bullet point to separate it from the rest.
