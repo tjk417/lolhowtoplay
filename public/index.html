@@ -38,6 +38,8 @@
   <button data-pos="support">Support</button>
 </div>
 
+<p class="position-status" id="position-status" aria-live="polite"></p>
+
 <div id="matchup-form"></div>
 
 <div class="submit-row">
@@ -93,7 +95,33 @@ function slotsForPosition(pos) {
   return (pos === 'bot' || pos === 'support') ? duoSlots : soloSlots;
 }
 
+const positionInfo = {
+  top: { name: 'Top', detail: '1v1 lane' },
+  jungle: { name: 'Jungle', detail: '1v1 jungle fights' },
+  mid: { name: 'Mid', detail: '1v1 lane' },
+  bot: { name: 'Bot', detail: '2v2 lane with your support' },
+  support: { name: 'Support', detail: '2v2 lane with your bot laner' }
+};
+
+function updatePositionStatus() {
+  const { name, detail } = positionInfo[currentPos];
+
+  const status = document.getElementById('position-status');
+  status.innerHTML = `Playing <strong>${name}</strong> · ${detail}`;
+  status.animate(
+    [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }],
+    { duration: 200, easing: 'ease-out' }
+  );
+
+  document.getElementById('submit-btn').textContent = `Get ${name} Matchup Info`;
+
+  document.querySelectorAll('.positions button').forEach(b => {
+    b.setAttribute('aria-pressed', b.dataset.pos === currentPos);
+  });
+}
+
 function renderForm() {
+  updatePositionStatus();
   const slots = slotsForPosition(currentPos);
   const container = document.getElementById('matchup-form');
   container.innerHTML = '';

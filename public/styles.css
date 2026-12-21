@@ -355,3 +355,26 @@ button.submit:disabled { opacity: 0.5; cursor: default; }
   color: var(--muted);
   margin-left: 22px;
 }
+
+.positions button {
+  opacity: 0.55;
+  transition: opacity 0.15s, background 0.15s, color 0.15s;
+}
+.positions button:hover {
+  opacity: 0.85;
+}
+.positions button.active {
+  opacity: 1;
+  background: #c8aa6e;
+  color: #14181f;
+  font-weight: 700;
+}
+.position-status {
+  margin: 10px 0 18px;
+  text-align: center;
+  font-size: 14px;
+  color: #8b929e;
+}
+.position-status strong {
+  color: #c8aa6e;
+}
