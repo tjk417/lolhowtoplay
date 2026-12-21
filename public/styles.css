@@ -419,26 +419,9 @@ button.submit:disabled { opacity: 0.5; cursor: default; }
   padding: 28px 0 12px;
 }
 .teemo-loader img {
-  width: 120px;
+  width: 60px;
   height: auto;
+  padding: 0 0 12px;
+  margin-top: -16px;
   margin-bottom: 14px;
-}
-.teemo-shadow {
-  width: 44px;
-  height: 6px;
-  margin: 6px 0 14px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.35);
-  animation: teemo-shadow 0.7s infinite;
-}
-@keyframes teemo-hop {
-  0%, 100% { transform: translateY(0) scale(1.1, 0.88); }
-  50% { transform: translateY(-22px) rotate(8deg); }
-}
-@keyframes teemo-shadow {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(0.6); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .teemo-loader img, .teemo-shadow { animation: none; }
 }
