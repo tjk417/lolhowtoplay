@@ -378,3 +378,36 @@ button.submit:disabled { opacity: 0.5; cursor: default; }
 .position-status strong {
   color: #c8aa6e;
 }
+
+.feedback-textarea {
+  width: 100%;
+  min-height: 180px;
+  padding: 14px;
+  font-size: 16px;
+  line-height: 1.5;
+  box-sizing: border-box;
+  resize: vertical;
+}
+.feedback-submit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translate(-50%, 20px);
+  padding: 14px 22px;
+  border: 1px solid #5a616c;
+  background: #c9cdd3;
+  color: #1c1f24;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s, transform 0.25s;
+  z-index: 1000;
+}
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}

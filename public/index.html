@@ -61,6 +61,8 @@
   <div id="feedback-status" class="feedback-status"></div>
 </div>
 
+<div id="toast" class="toast" role="status"></div>
+
 <script>
 let champions = [];
 let currentPos = 'top';
@@ -502,9 +504,19 @@ function escapeHtml(str) {
   div.textContent = str;
   return div.innerHTML;
 }
+let toastTimer;
+function showToast(text) {
+  const toast = document.getElementById('toast');
+  toast.textContent = text;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 4000);
+}
+
 document.getElementById('feedback-submit').addEventListener('click', async () => {
   const input = document.getElementById('feedback-input');
   const status = document.getElementById('feedback-status');
+  const button = document.getElementById('feedback-submit');
   const message = input.value.trim();
 
   if (!message) {
@@ -512,7 +524,9 @@ document.getElementById('feedback-submit').addEventListener('click', async () =>
     return;
   }
 
-  status.textContent = 'Sending...';
+  status.textContent = '';
+  button.disabled = true;
+  button.textContent = 'Sending...';
 
   try {
     const res = await fetch('/api/feedback', {
@@ -521,13 +535,17 @@ document.getElementById('feedback-submit').addEventListener('click', async () =>
       body: JSON.stringify({ message })
     });
     if (res.ok) {
-      status.textContent = 'Thanks! Feedback received.';
       input.value = '';
+      showToast('✓ Feedback sent. Thank you!');
     } else {
-      status.textContent = 'Something went wrong. Try again.';
+      const data = await res.json().catch(() => ({}));
+      status.textContent = data.error || 'Something went wrong. Try again.';
     }
   } catch (err) {
     status.textContent = 'Network error. Try again.';
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Send Feedback';
   }
 });
 
